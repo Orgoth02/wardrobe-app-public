@@ -1,0 +1,32 @@
+name: Build APK
+on:
+  push:
+    branches: [main, android-app]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Load signing key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then echo "::error::Add the SIGNING_KEY secret first (Settings > Secrets and variables > Actions)."; exit 1; fi
+          echo "$SIGNING_KEY" | tr -d '[:space:]' | base64 -d > app/debug.keystore
+      - run: gradle assembleDebug --no-daemon
+      - name: Upload APK to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk MyWardrobe.apk
+          gh release create "build-$GITHUB_RUN_NUMBER" MyWardrobe.apk --target "$GITHUB_SHA" --title "My Wardrobe build $GITHUB_RUN_NUMBER" --notes "Download MyWardrobe.apk on your Android phone and open it to install." --latest
