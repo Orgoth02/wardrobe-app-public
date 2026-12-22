@@ -125,6 +125,7 @@ dt{font-size:13px;color:var(--muted)}
   <label class="field">Size<input id="fSize" maxlength="20" placeholder="Not set"></label>
   <label class="field">Type<select id="fCat"></select></label>
   <label class="field">Main color<select id="fColor"></select></label>
+  <label class="field">Material<select id="fMaterial"></select></label>
   <label class="field">Occasion<select id="fStyle"></select></label>
   <label class="field">Weather<select id="fSeason"></select></label>
   <div class="end"><button class="btn link" id="delItem">Delete</button><button class="btn ghost" id="cancelItem">Cancel</button><button class="btn" id="saveItem">Save</button></div>
@@ -141,6 +142,7 @@ dt{font-size:13px;color:var(--muted)}
 <script>
 const CATS=["Top","Bottom","Dress","Outerwear","Shoes","Accessory"];
 const COLORS=["Black","White","Gray","Beige","Brown","Navy","Denim","Blue","Green","Yellow","Orange","Red","Pink","Purple","Multi"];
+const MATERIALS=["Not set","Cotton","Denim","Polyester","Wool","Leather","Linen","Nylon","Silk","Rayon","Blend","Other"];
 const STYLES=["Any","Casual","Smart","Sport"], SEASONS=["Any","Warm","Cold"];
 const NEUTRAL=["Black","White","Gray","Beige","Brown","Navy","Denim"];
 const $=id=>document.getElementById(id);
@@ -231,20 +233,20 @@ function guessColor(x,w,h){
   if(hue<290)return"Purple";return"Pink";
 }
 function fill(sel,values){$(sel).replaceChildren(...values.map(v=>el("option",null,v)))}
-fill("fCat",CATS);fill("fColor",COLORS);fill("fStyle",STYLES);fill("fSeason",SEASONS);
-const FIELDS={name:"fName",brand:"fBrand",size:"fSize",cat:"fCat",color:"fColor",style:"fStyle",season:"fSeason"};
+fill("fCat",CATS);fill("fColor",COLORS);fill("fStyle",STYLES);fill("fSeason",SEASONS);fill("fMaterial",MATERIALS);
+const FIELDS={name:"fName",brand:"fBrand",size:"fSize",material:"fMaterial",cat:"fCat",color:"fColor",style:"fStyle",season:"fSeason"};
 Object.values(FIELDS).forEach(id=>$(id).addEventListener("input",()=>touched.add(id)));
 
 function showDialog(title,values,src,isEdit){
   $("itemTitle").textContent=title;$("preview").src=src;
-  for(const k in FIELDS)$(FIELDS[k]).value=values[k]||"";
+  for(const k in FIELDS)$(FIELDS[k]).value=values[k]||(k==="material"?"Not set":"");
   $("delItem").hidden=!isEdit;$("delItem").textContent="Delete";$("saveItem").disabled=false;$("scanNote").textContent="";
   touched=new Set();if(!$("itemDlg").open)$("itemDlg").showModal();
 }
 function viewItem(it){
   $("vPhoto").src=store.src(it);$("vPhoto").alt=it.name;$("vName").textContent=it.name;$("vBrand").textContent=it.brand||"";
   const uses=outfits.filter(o=>o.items.includes(it.id)).length;
-  $("vInfo").replaceChildren(...[["Size",it.size||"Not set"],["Color",it.color],["Type",it.cat],["Occasion",it.style],["Weather",it.season],["Saved outfits",uses]].map(([k,v])=>{const d=el("div");d.append(el("dt",null,k),el("dd",null,v));return d}));
+  $("vInfo").replaceChildren(...[["Size",it.size||"Not set"],["Color",it.color],["Material",it.material||"Not set"],["Type",it.cat],["Occasion",it.style],["Weather",it.season],["Saved outfits",uses]].map(([k,v])=>{const d=el("div");d.append(el("dt",null,k),el("dd",null,v));return d}));
   $("vEdit").onclick=()=>{$("viewDlg").close();openItem(it)};
   $("viewDlg").showModal();
 }
@@ -256,11 +258,14 @@ $("tag").onchange=async e=>{
   $("scanNote").textContent="Reading the tag…";
   try{
     const shot=await shrink(file,1600);
-    const r=await sample.json("This is a photo of a clothing or shoe tag. Reply with JSON only: {\"brand\":string,\"size\":string}. Use an empty string for anything you cannot read. Do not guess.",{images:[shot.blob],modelTier:"default",tag:true});
+    const r=await sample.json("This is a photo of a clothing or shoe tag. Reply with JSON only: {\"brand\":string,\"size\":string,\"material\":one of "+MATERIALS.join("|")+"}. Use an empty string for anything you cannot read, or Not set for material. Use Blend if no fiber is over half. Do not guess.",{images:[shot.blob],modelTier:"default",tag:true});
     if(run!==scanRun)return;
     const brand=String(r?.brand||"").slice(0,40),size=String(r?.size||"").slice(0,20);
     if(brand)$("fBrand").value=brand;if(size)$("fSize").value=size;
-    $("scanNote").textContent=brand&&size?"Read from the tag. Check it's right.":brand||size?"Only the "+(brand?"brand":"size")+" was readable. Type the other one.":"Couldn't read the tag. Try closer, in good light.";
+    const mat=MATERIALS.includes(r?.material)&&r.material!=="Not set"?r.material:"";if(mat){$("fMaterial").value=mat;touched.add("fMaterial")}
+    if(brand)touched.add("fBrand");
+    const got=[brand&&"brand",size&&"size",mat&&"material"].filter(Boolean);
+    $("scanNote").textContent=got.length?"Read from the tag: "+got.join(", ")+". Check they're right.":"Couldn't read the tag. Try closer, in good light.";
   }catch(err){if(run===scanRun)$("scanNote").textContent="Couldn't read the tag. Type the brand and size."}
 };
 function openItem(it){editing=it;blob=null;scanRun++;showDialog("Edit item",it,store.src(it),true)}
@@ -277,11 +282,11 @@ async function recognise(image,run){
   if(!sample){$("scanNote").textContent="Check the color and pick the type.";return}
   $("scanNote").textContent="Looking at your photo…";
   try{
-    const r=await sample.json("The photo shows one clothing item or accessory. Reply with JSON only: {\"name\":short name,\"brand\":brand only if a logo or name is clearly visible, else empty,\"cat\":one of "+CATS.join("|")+",\"color\":one of "+COLORS.join("|")+",\"style\":one of "+STYLES.join("|")+",\"season\":one of "+SEASONS.join("|")+"}",{images:[image],modelTier:"default"});
+    const r=await sample.json("The photo shows one clothing item or accessory. Reply with JSON only: {\"name\":short name,\"brand\":brand only if a logo or name is clearly visible, else empty,\"cat\":one of "+CATS.join("|")+",\"color\":one of "+COLORS.join("|")+",\"material\":your best visual judgment, one of "+MATERIALS.join("|")+",\"style\":one of "+STYLES.join("|")+",\"season\":one of "+SEASONS.join("|")+"}",{images:[image],modelTier:"default"});
     if(run!==scanRun)return;
-    const allowed={cat:CATS,color:COLORS,style:STYLES,season:SEASONS};
+    const allowed={cat:CATS,color:COLORS,style:STYLES,season:SEASONS,material:MATERIALS};
     for(const k in FIELDS){const v=r?.[k];if(!touched.has(FIELDS[k])&&typeof v==="string"&&(k==="name"||k==="brand"||allowed[k]?.includes(v)))$(FIELDS[k]).value=v.slice(0,60)}
-    $("scanNote").textContent="Filled in from your photo. Change anything that's wrong.";
+    $("scanNote").textContent="Filled in from your photo. Scan the tag for size, and check the rest.";
   }catch(e){if(run===scanRun)$("scanNote").textContent="Couldn't scan automatically. Fill in the details below."}
 }
 for(const id of["cam","pick"])$(id).onchange=e=>{
@@ -392,13 +397,33 @@ function parseTag(text){
   const size=m?(m[1]||m[0]):lines.find(l=>/^(S|M|L)$/.test(l))||"";
   return {brand,size:size.toUpperCase()};
 }
-const phoneScan={json:(prompt,o)=>new Promise((ok,no)=>{
-  const f=new FileReader();f.onload=()=>{const id=++scanId;
-    scans[id]=labels=>{if(o.tag)return ok(parseTag(labels.join("\n")));for(const l of labels){const k=KINDS.find(([,re])=>re.test(l));if(k)return ok({cat:k[0]})}no()};
-    setTimeout(()=>{if(scans[id]){delete scans[id];no()}},10000);
-    AndroidScan[o.tag?"readTag":"scan"](id,f.result.split(",")[1])};
-  f.readAsDataURL(o.images[0]);
-})};
+const FIBERS=["Cotton","Polyester","Wool","Leather","Linen","Nylon","Silk","Rayon","Denim"];
+function parseMaterial(text){
+  const t=text.toLowerCase().replace(/viscose/g,"rayon").replace(/polyamide/g,"nylon");
+  const parts=[...t.matchAll(/(\d{1,3})\s*%\s*([a-z]+)/g)].map(m=>[+m[1],FIBERS.find(f=>f.toLowerCase()===m[2])]).filter(x=>x[1]).sort((a,b)=>b[0]-a[0]);
+  if(parts.length)return parts[0][0]>50?parts[0][1]:"Blend";
+  return FIBERS.find(f=>new RegExp("\\b"+f+"\\b","i").test(t))||"";
+}
+function describe(labels,text){
+  const all=labels.join(" "),k=KINDS.find(([,re])=>labels.some(l=>re.test(l))),out={brand:parseTag(text).brand};
+  if(k)out.cat=k[0];
+  if(/jeans|denim/i.test(all))out.material="Denim";
+  if(/sneaker|jersey|sport|swim/i.test(all))out.style="Sport";
+  else if(/dress|gown|blazer|suit|tie\b|formal/i.test(all))out.style="Smart";
+  else if(k)out.style="Casual";
+  if(/coat|jacket|sweater|boot|scarf|glove/i.test(all))out.season="Cold";
+  else if(/shorts|sandal|swim/i.test(all))out.season="Warm";
+  return out;
+}
+const native=(method,data)=>new Promise(ok=>{const id=++scanId;scans[id]=ok;setTimeout(()=>{if(scans[id]){delete scans[id];ok([])}},10000);AndroidScan[method](id,data)});
+const phoneScan={json:async(prompt,o)=>{
+  const data=await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result.split(",")[1]);f.readAsDataURL(o.images[0])});
+  const text=(await native("readTag",data)).join("\n");
+  if(o.tag)return {...parseTag(text),material:parseMaterial(text)};
+  const out=describe(await native("scan",data),text);
+  if(!out.cat&&!out.brand&&!out.material)throw 0;
+  return out;
+}};
 
 /* ---------- tabs and start ---------- */
 let tab="closet";
