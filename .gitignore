@@ -2,3 +2,5 @@
 build/
 local.properties
 *.keystore
+app/src/main/assets/vision.onnx
+app/src/main/assets/embeddings.js

@@ -7,9 +7,11 @@ android {
         applicationId 'com.orgoth02.wardrobe'
         minSdk 29
         targetSdk 34
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }  // phones only, keeps the APK smaller
         versionCode(100 + ((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int))  // higher than earlier builds, so updates install
         versionName "1.${System.getenv('GITHUB_RUN_NUMBER') ?: '1'}"
     }
+    androidResources { noCompress 'onnx' }
     // Same private key on every build (from the SIGNING_KEY secret), so updates keep your closet.
     signingConfigs { debug { storeFile file('debug.keystore'); storePassword 'android'; keyAlias 'androiddebugkey'; keyPassword 'android' } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
@@ -19,6 +21,6 @@ dependencies {
     implementation platform('org.jetbrains.kotlin:kotlin-bom:1.9.24')  // avoids duplicate Kotlin classes
     implementation 'androidx.core:core:1.13.1'
     implementation 'androidx.webkit:webkit:1.12.1'
-    implementation 'com.google.mlkit:image-labeling:17.0.9'
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.19.2'
     implementation 'com.google.mlkit:text-recognition:16.0.1'
 }

@@ -23,6 +23,10 @@ jobs:
         run: |
           if [ -z "$SIGNING_KEY" ]; then echo "::error::Add the SIGNING_KEY secret first (Settings > Secrets and variables > Actions)."; exit 1; fi
           echo "$SIGNING_KEY" | tr -d '[:space:]' | base64 -d > app/debug.keystore
+      - name: Prepare the recognition model
+        run: |
+          pip install --quiet onnxruntime==1.19.2 tokenizers numpy
+          python tools/model.py
       - run: gradle assembleDebug --no-daemon
       - name: Upload APK to Releases
         env:

@@ -22,15 +22,23 @@ import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewAssetLoader;
 
 import com.google.mlkit.vision.common.InputImage;
-import com.google.mlkit.vision.label.ImageLabel;
-import com.google.mlkit.vision.label.ImageLabeling;
-import com.google.mlkit.vision.label.defaults.ImageLabelerOptions;
 import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
 import org.json.JSONArray;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.FloatBuffer;
+import java.util.Collections;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import ai.onnxruntime.OnnxTensor;
+import ai.onnxruntime.OrtEnvironment;
+import ai.onnxruntime.OrtSession;
 
 public class MainActivity extends Activity {
     private static final int PICK = 1;
@@ -38,6 +46,9 @@ public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> chooser;
     private Uri shot;
+    private static final int SIZE = 224;
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private OrtSession model;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -112,24 +123,53 @@ public class MainActivity extends Activity {
         chooser = null;
     }
 
+    /** Turns a photo into the numbers that are compared with each clothing type. */
+    private JSONArray describe(String base64) throws Exception {
+        if (model == null) {
+            File file = new File(getFilesDir(), "vision-" + getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode() + ".onnx");
+            if (!file.exists()) {
+                File part = new File(getFilesDir(), "vision.part");
+                try (InputStream in = getAssets().open("vision.onnx"); OutputStream out = new FileOutputStream(part)) {
+                    byte[] buffer = new byte[1 << 16];
+                    for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+                }
+                File[] old = getFilesDir().listFiles((dir, name) -> name.endsWith(".onnx"));
+                if (old != null) for (File f : old) f.delete();
+                if (!part.renameTo(file)) throw new IllegalStateException("model copy failed");
+            }
+            model = OrtEnvironment.getEnvironment().createSession(file.getAbsolutePath(), new OrtSession.SessionOptions());
+        }
+        byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+        Bitmap full = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+        int side = Math.min(full.getWidth(), full.getHeight());
+        Bitmap square = Bitmap.createBitmap(full, (full.getWidth() - side) / 2, (full.getHeight() - side) / 2, side, side);
+        Bitmap small = Bitmap.createScaledBitmap(square, SIZE, SIZE, true);
+        int[] pixels = new int[SIZE * SIZE];
+        small.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE);
+        float[] mean = {0.48145466f, 0.4578275f, 0.40821073f}, std = {0.26862954f, 0.26130258f, 0.27577711f};
+        FloatBuffer input = FloatBuffer.allocate(3 * SIZE * SIZE);
+        for (int c = 0; c < 3; c++)
+            for (int p : pixels) input.put((((p >> (16 - 8 * c)) & 255) / 255f - mean[c]) / std[c]);
+        input.rewind();
+        try (OnnxTensor tensor = OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), input, new long[]{1, 3, SIZE, SIZE});
+             OrtSession.Result result = model.run(Collections.singletonMap("pixel_values", tensor))) {
+            JSONArray out = new JSONArray();
+            for (float v : ((float[][]) result.get(0).getValue())[0]) out.put(v);
+            return out;
+        }
+    }
+
     /** On-device photo labelling. The photo never leaves the phone. */
     private class Scanner {
         @JavascriptInterface
-        public void scan(final int id, String base64) {
-            try {
-                byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
-                Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS)
-                        .process(InputImage.fromBitmap(bitmap, 0))
-                        .addOnSuccessListener(labels -> {
-                            JSONArray names = new JSONArray();
-                            for (ImageLabel label : labels) names.put(label.getText());
-                            reply(id, names.toString());
-                        })
-                        .addOnFailureListener(e -> reply(id, "[]"));
-            } catch (Exception e) {
-                reply(id, "[]");
-            }
+        public void scan(final int id, final String base64) {
+            worker.execute(() -> {
+                try {
+                    reply(id, describe(base64).toString());
+                } catch (Throwable e) {
+                    reply(id, "[]");
+                }
+            });
         }
 
         @JavascriptInterface
