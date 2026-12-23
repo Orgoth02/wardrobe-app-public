@@ -60,7 +60,7 @@ public class MainActivity extends Activity {
     private static final int SIZE = 224;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private static final int CUT = 320;
-    private OrtSession model, cutter;
+    private OrtSession model, cutter, parser;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -279,6 +279,62 @@ public class MainActivity extends Activity {
         return Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP);
     }
 
+    /** Splits a photo of someone wearing an outfit into one see-through PNG per piece. */
+    private JSONArray segment(String base64) throws Exception {
+        if (parser == null) parser = load("parts");
+        byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+        Bitmap photo = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+        int w = photo.getWidth(), h = photo.getHeight(), in = 512;
+        int[] pixels = new int[in * in];
+        Bitmap.createScaledBitmap(photo, in, in, true).getPixels(pixels, 0, in, 0, 0, in, in);
+        float[] mean = {0.485f, 0.456f, 0.406f}, std = {0.229f, 0.224f, 0.225f};
+        FloatBuffer input = FloatBuffer.allocate(3 * in * in);
+        for (int c = 0; c < 3; c++)
+            for (int p : pixels) input.put((((p >> (16 - 8 * c)) & 255) / 255f - mean[c]) / std[c]);
+        input.rewind();
+        float[][][] logits;
+        try (OnnxTensor tensor = OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), input, new long[]{1, 3, in, in});
+             OrtSession.Result result = parser.run(Collections.singletonMap(parser.getInputNames().iterator().next(), tensor))) {
+            logits = ((float[][][][]) result.get(0).getValue())[0];
+        }
+        int mh = logits[0].length, mw = logits[0][0].length;
+        int[][] label = new int[mh][mw];
+        for (int y = 0; y < mh; y++)
+            for (int x = 0; x < mw; x++)
+                for (int c = 1; c < logits.length; c++)
+                    if (logits[c][y][x] > logits[label[y][x]][y][x]) label[y][x] = c;
+
+        String[] names = {"top", "dress", "pants", "skirt", "shoes", "hat", "sunglasses", "bag", "scarf", "belt"};
+        int[][] classes = {{4}, {7}, {6}, {5}, {9, 10}, {1}, {3}, {16}, {17}, {8}};
+        float[] smallest = {0.02f, 0.02f, 0.02f, 0.02f, 0.004f, 0.003f, 0.001f, 0.006f, 0.004f, 0.002f};
+        JSONArray found = new JSONArray();
+        for (int k = 0; k < names.length; k++) {
+            int[] mask = new int[mw * mh];
+            int count = 0, x0 = mw, y0 = mh, x1 = -1, y1 = -1;
+            for (int y = 0; y < mh; y++)
+                for (int x = 0; x < mw; x++)
+                    for (int c : classes[k])
+                        if (label[y][x] == c) {
+                            mask[y * mw + x] = 0xFF000000;
+                            count++;
+                            x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+                            y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+                        }
+            if (count < smallest[k] * mw * mh) continue;
+            int left = x0 * w / mw, top = y0 * h / mh;
+            int cw = Math.max(1, (x1 + 1) * w / mw - left), ch = Math.max(1, (y1 + 1) * h / mh - top);
+            Bitmap shape = Bitmap.createScaledBitmap(Bitmap.createBitmap(mask, mw, mh, Bitmap.Config.ARGB_8888), w, h, true);
+            int[] alpha = new int[cw * ch], colors = new int[cw * ch];
+            shape.getPixels(alpha, 0, cw, left, top, cw, ch);
+            photo.getPixels(colors, 0, cw, left, top, cw, ch);
+            for (int i = 0; i < colors.length; i++) colors[i] = (colors[i] & 0x00FFFFFF) | (alpha[i] & 0xFF000000);
+            ByteArrayOutputStream png = new ByteArrayOutputStream();
+            Bitmap.createBitmap(colors, cw, ch, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, png);
+            found.put(new JSONArray().put(names[k]).put(Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP)));
+        }
+        return found;
+    }
+
     /** Turns a photo into the numbers that are compared with each clothing type. */
     private JSONArray describe(String base64) throws Exception {
         if (model == null) model = load("vision");
@@ -331,6 +387,17 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void findOnline(final String itemId, final String words) {
             runOnUiThread(() -> showStoreSearch(itemId, words));
+        }
+
+        @JavascriptInterface
+        public void segment(final int id, final String base64) {
+            worker.execute(() -> {
+                try {
+                    reply(id, MainActivity.this.segment(base64).toString());
+                } catch (Throwable e) {
+                    reply(id, "[]");
+                }
+            });
         }
 
         @JavascriptInterface

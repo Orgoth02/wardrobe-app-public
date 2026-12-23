@@ -55,6 +55,7 @@ button:active,.btn:active{transform:scale(.95)}
       <label class="btn ghost">Choose photos<input id="pick" type="file" accept="image/*" multiple hidden></label>
     </div>
   </div>
+  <label class="btn link" style="display:flex;width:max-content;margin:8px auto 0">Add from a fit pic<input id="fit" type="file" accept="image/*" hidden></label>
   <p class="note" id="storeNote">Loading your closet…</p>
   <div class="wrap"><div class="chips" id="catChips"></div><div class="grid" id="closet"></div></div>
 </section>
@@ -163,7 +164,20 @@ const COLORS=Object.keys(SWATCH);
 const TYPES=window.LABELS.types, CATOF={};
 for(const c in TYPES)TYPES[c].forEach(t=>CATOF[t]=c);
 const OLDTYPE={Top:"T-shirt",Bottom:"Jeans",Dress:"Casual dress",Outerwear:"Bomber jacket",Shoes:"Sneakers",Accessory:"Handbag"};
-const MATERIALS=["Not set","Cotton","Denim","Polyester","Wool","Leather","Linen","Nylon","Silk","Rayon","Blend","Other"];
+const MATERIALS=["Not set","Cotton","Denim","Polyester","Wool","Leather","Suede","Canvas","Fleece","Corduroy","Linen","Nylon","Silk","Rayon","Blend","Other"];
+/* A photo can only hint at fabric, so only fabrics that item is usually made of are considered. */
+const FABRICS=[[/jeans|denim/i,["Denim"]],[/leather/i,["Leather","Suede"]],[/fleece/i,["Fleece"]],[/t-shirt|polo|tank|crop top/i,["Cotton","Polyester","Linen"]],
+  [/jersey|athletic|running|leggings|windbreaker|rain|puffer|bomber|backpack/i,["Polyester","Nylon"]],[/sweatshirt|sweatpants|hoodie/i,["Cotton","Fleece"]],
+  [/sweater|cardigan|turtleneck|beanie/i,["Wool","Cotton"]],[/sneakers|shoes|boots|loafers|flats|heels|sandals/i,["Leather","Suede","Canvas"]],
+  [/chinos|cargo|shorts|overalls|cap/i,["Cotton","Corduroy","Canvas","Linen"]],[/dress pants|blazer|suit|coat|necktie/i,["Wool","Polyester","Linen","Silk"]],
+  [/button-up|blouse|flannel/i,["Cotton","Linen","Silk","Corduroy"]],[/dress|skirt|gown|romper|jumpsuit|scarf/i,["Cotton","Polyester","Silk","Linen"]],[/tote|hat|belt|bag|gloves|socks/i,["Leather","Canvas","Cotton"]]];
+function guessMaterial(vector,type){
+  const list=(FABRICS.find(([re])=>re.test(type))||[])[1];if(!list)return"";
+  if(list.length===1)return list[0];
+  const table=Object.fromEntries(list.filter(m=>EMB.materials[m]).map(m=>[m,EMB.materials[m]]));
+  const [name,sure]=rank(vector,table)[0]||["",0];
+  return sure>.75?name:"";
+}
 const SIZES={"":"Not set",XS:"Extra small (XS)",S:"Small (S)",M:"Medium (M)",L:"Large (L)",XL:"Extra large (XL)",XXL:"XX large (XXL)"};
 const tagSize=t=>{const v=String(t||"").toUpperCase().replace(/[\s.-]/g,""),w={EXTRASMALL:"XS",XSMALL:"XS",SMALL:"S",MEDIUM:"M",LARGE:"L",EXTRALARGE:"XL",XLARGE:"XL",XXLARGE:"XXL","2XL":"XXL"}[v]||v;return w&&SIZES[w]?w:""};
 const FAMILY={Dressy:["Smart casual","Business","Formal","Preppy","Old money","Minimalist","Date night","Party"],
@@ -412,6 +426,11 @@ async function cutout(source){
   try{
     const data=await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result.split(",")[1]);f.readAsDataURL(source)});
     const [png]=await native("cutout",data);if(!png)return null;
+    return await squareUp(png,true);
+  }catch(e){return null}
+}
+/* Trims a see-through picture, centres it on a square and reads its color. */
+async function squareUp(png,check){
     const bmp=await createImageBitmap(await (await fetch("data:image/png;base64,"+png)).blob());
     const c=el("canvas");c.width=bmp.width;c.height=bmp.height;const x=c.getContext("2d");x.drawImage(bmp,0,0);
     const d=x.getImageData(0,0,c.width,c.height).data;
@@ -419,7 +438,7 @@ async function cutout(source){
     for(let y=0;y<c.height;y++)for(let i=0;i<c.width;i++){const at=(y*c.width+i)*4;if(d[at+3]<128)continue;
       n++;if(i<x0)x0=i;if(i>x1)x1=i;if(y<y0)y0=y;if(y>y1)y1=y;
       if(n%7===0){const k=(d[at]>>3)+","+(d[at+1]>>3)+","+(d[at+2]>>3);rows.set(k,(rows.get(k)||0)+1)}}
-    const share=n/(c.width*c.height);if(share<.03||share>.97)return null;
+    const share=n/(c.width*c.height);if(!n||(check&&(share<.03||share>.97)))return null;
     const w=x1-x0+1,h=y1-y0+1,side=Math.round(Math.max(w,h)*1.12);
     const out=el("canvas");out.width=out.height=side;const o=out.getContext("2d");
     o.drawImage(c,x0,y0,w,h,(side-w)>>1,(side-h)>>1,w,h);
@@ -427,7 +446,32 @@ async function cutout(source){
     o.globalCompositeOperation="destination-over";o.fillStyle="#fff";o.fillRect(0,0,side,side);
     const onWhite=await new Promise(ok=>out.toBlob(ok,"image/jpeg",.9));
     return {clear,onWhite,color:colorOfPixels(rows)};
-  }catch(e){return null}
+}
+const only=(cat,test=()=>true)=>TYPES[cat].filter(test);
+const PARTS={top:()=>[...TYPES.Top,...TYPES.Outerwear],pants:()=>only("Bottom",t=>!/skirt/i.test(t)),skirt:()=>only("Bottom",t=>/skirt/i.test(t)),
+  dress:()=>TYPES.Dress,shoes:()=>TYPES.Shoes,hat:()=>["Baseball cap","Beanie","Sun hat"],sunglasses:()=>["Sunglasses"],bag:()=>["Backpack","Handbag","Tote bag"],scarf:()=>["Scarf"],belt:()=>["Belt"]};
+let fit=null;
+$("fit").onchange=async e=>{
+  const file=e.target.files[0];e.target.value="";if(!file)return;
+  if(!ready){$("storeNote").textContent="Still loading. Try again in a moment.";return}
+  if(!window.AndroidScan){$("storeNote").textContent="Fit pics work in the Android app.";return}
+  $("storeNote").textContent="Finding each piece in your fit…";
+  try{
+    const shot=await shrink(file,1400),data=(await toData(shot.blob)).split(",")[1];
+    const found=await native("segment",data),pieces=[];
+    for(const[part,png]of found){const p=await squareUp(png);if(p&&PARTS[part])pieces.push({...p,part})}
+    if(!pieces.length){$("storeNote").textContent="I couldn't find clothes in that photo. Try a full, well-lit shot of one person.";return}
+    $("storeNote").textContent="Found "+pieces.length+(pieces.length===1?" piece.":" pieces.")+" Check each one, then save or skip.";
+    fit={ids:[]};queue=pieces;nextInQueue();
+  }catch(err){$("storeNote").textContent="That photo couldn't be read."}
+};
+/* Saves the kept pieces together as an outfit. */
+async function finishFit(){
+  const done=fit;fit=null;$("cancelItem").textContent="Cancel";
+  if(!done)return;
+  if(done.ids.length<2){$("storeNote").textContent=done.ids.length?"Saved 1 piece.":"";return}
+  try{await saveOutfit("Fit "+(outfits.length+1),done.ids);$("storeNote").textContent="Saved "+done.ids.length+" pieces, plus the whole fit under Outfits."}
+  catch(e){$("storeNote").textContent="Pieces saved, but the outfit couldn't be."}
 }
 let original=null,cleared=null;
 function setPhoto(useCut){
@@ -436,10 +480,18 @@ function setPhoto(useCut){
   $("bgBtn").hidden=!cleared;$("bgBtn").textContent=useCut?"Keep the background instead":"Remove the background";
   $("bgBtn").onclick=()=>setPhoto(!useCut);
 }
+async function nextPiece(p){
+  editing=null;userTypedName=false;original=p.onWhite;cleared=p.clear;blob=p.clear;const run=++scanRun;
+  if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(blob);
+  showDialog(queue.length?"From your fit ("+queue.length+" more after this)":"From your fit (last one)",{name:"",type:"",color:p.color,style:"Any",season:"Any"},previewUrl,false);
+  $("cancelItem").textContent="Skip";setPhoto(true);
+  await recognise(p.onWhite,run,PARTS[p.part]());
+}
 async function nextInQueue(){
   userTypedName=false;
   const file=queue.shift();
-  if(!file){if($("itemDlg").open)$("itemDlg").close();return}
+  if(!file){if($("itemDlg").open)$("itemDlg").close();finishFit();return}
+  if(file.part)return nextPiece(file);
   let shot;try{shot=await shrink(file,1200)}catch(e){$("storeNote").textContent="One photo couldn't be read. Try a JPEG or PNG.";return nextInQueue()}
   editing=null;blob=original=shot.blob;cleared=null;const run=++scanRun;
   if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(blob);
@@ -457,12 +509,12 @@ async function nextInQueue(){
 }
 let extra={},userTypedName=false;
 $("fName").addEventListener("input",()=>userTypedName=true);
-async function recognise(image,run){
+async function recognise(image,run,only){
   extra={};const problem="";
   if(!sample){$("scanNote").textContent="Check the color and pick the type.";return}
   $("scanNote").textContent="Looking at your photo…";
   try{
-    const r=await sample.json("The photo shows one clothing item or accessory. Reply with JSON only: {\"name\":short name,\"brand\":brand only if a logo or name is clearly visible, else empty,\"cat\":one of "+CATS.join("|")+",\"color\":one of "+COLORS.join("|")+",\"material\":your best visual judgment, one of "+MATERIALS.join("|")+",\"style\":one of "+STYLES.join("|")+",\"season\":one of "+SEASONS.join("|")+"}",{images:[image],modelTier:"default"});
+    const r=await sample.json("The photo shows one clothing item or accessory. Reply with JSON only: {\"name\":short name,\"brand\":brand only if a logo or name is clearly visible, else empty,\"cat\":one of "+CATS.join("|")+",\"color\":one of "+COLORS.join("|")+",\"material\":your best visual judgment, one of "+MATERIALS.join("|")+",\"style\":one of "+STYLES.join("|")+",\"season\":one of "+SEASONS.join("|")+"}",{images:[image],modelTier:"default",only});
     if(run!==scanRun)return;
     const allowed={type:Object.keys(CATOF),color:COLORS,style:STYLES,season:SEASONS,material:MATERIALS};
     for(const k in FIELDS){const v=r?.[k];if(!touched.has(FIELDS[k])&&typeof v==="string"&&v&&(k==="brand"||allowed[k]?.includes(v)))$(FIELDS[k]).value=v.slice(0,60)}
@@ -473,7 +525,7 @@ async function recognise(image,run){
       $("guesses").hidden=false;
       $("guesses").replaceChildren(...[r.type,...others].map(t=>{const b=el("button","chip",t);b.type="button";b.setAttribute("aria-pressed",t===$("fType").value);b.onclick=()=>{$("fType").value=t;touched.add("fType");typeChosen();[...$("guesses").children].forEach(x=>x.setAttribute("aria-pressed",x===b))};return b}));
     }
-    $("scanNote").textContent=problem+(r?.type?"Best guess below. Not right? Tap another or pick a type.":"Choose a type. Scan the tag for size.");
+    $("scanNote").textContent=problem+(r?.type?"Best guess below. Material is a guess from the photo, so scan the tag to be sure.":"Choose a type. Scan the tag for size.");
     if(r?.size&&!touched.has("fSize")){const z=sizeFor(CATOF[$("fType").value],r.size);if(z){$("fSize").value=z;renderSize()}}
   }catch(e){if(run===scanRun)$("scanNote").textContent="Couldn't scan automatically. Fill in the details below."}
 }
@@ -495,8 +547,9 @@ $("saveItem").onclick=async()=>{
     if(backPhoto)rec.back=backPhoto;else delete rec.back;
     await store.put(rec,blob);
     const i=items.findIndex(x=>x.id===rec.id);i<0?items.unshift(rec):items[i]=rec;
-    render();const added=!editing;editing?$("itemDlg").close():nextInQueue();
-    if(added&&navigator.onLine)findOnline(rec);
+    render();const added=!editing,fromFit=added&&!!fit;if(fromFit)fit.ids.push(rec.id);
+    editing?$("itemDlg").close():nextInQueue();
+    if(added&&!fromFit&&navigator.onLine)findOnline(rec);
   }catch(e){$("saveItem").disabled=false;$("scanNote").textContent="Couldn't save. Check your connection and try again."}
 };
 $("delItem").onclick=async()=>{
@@ -504,8 +557,8 @@ $("delItem").onclick=async()=>{
   try{await store.remove(editing);items=items.filter(x=>x.id!==editing.id);render();$("ideas").replaceChildren();$("itemDlg").close()}
   catch(e){$("scanNote").textContent="Couldn't delete. Try again."}
 };
-$("cancelItem").onclick=()=>{scanRun++;queue.length?nextInQueue():$("itemDlg").close()};
-$("itemDlg").addEventListener("cancel",()=>{scanRun++;queue=[]});
+$("cancelItem").onclick=()=>{scanRun++;queue.length||fit?nextInQueue():$("itemDlg").close()};
+$("itemDlg").addEventListener("cancel",()=>{scanRun++;queue=[];finishFit()});
 
 /* ---------- outfits ---------- */
 let chosen=new Set();
@@ -610,17 +663,18 @@ function parseMaterial(text){
   if(parts.length)return parts[0][0]>50?parts[0][1]:"Blend";
   return FIBERS.find(f=>new RegExp("\\b"+f+"\\b","i").test(t))||"";
 }
-const native=(method,data)=>new Promise(ok=>{const id=++scanId;scans[id]=ok;setTimeout(()=>{if(scans[id]){delete scans[id];ok([])}},30000);AndroidScan[method](id,data)});
+const native=(method,data)=>new Promise(ok=>{const id=++scanId;scans[id]=ok;setTimeout(()=>{if(scans[id]){delete scans[id];ok([])}},60000);AndroidScan[method](id,data)});
 const phoneScan={json:async(prompt,o)=>{
   const data=await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result.split(",")[1]);f.readAsDataURL(o.images[0])});
   const text=(await native("readTag",data)).join("\n");
   if(o.tag)return {...parseTag(text),material:parseMaterial(text)};
   const out={brand:parseTag(text).brand},vector=await native("scan",data);
   if(vector.length&&window.EMB){
-    const types=rank(vector,EMB.types),[material,sure]=rank(vector,EMB.materials)[0];
+    const table=o.only?Object.fromEntries(o.only.filter(t=>EMB.types[t]).map(t=>[t,EMB.types[t]])):EMB.types;
+    const types=rank(vector,table);
     out.type=types[0][0];out.others=types.slice(1,4).map(t=>t[0]);
     Object.assign(out,defaults(out.type));
-    out.material=out.material||(sure>.8?material:"");
+    out.material=guessMaterial(vector,out.type)||out.material;
   }
   const printed=text.toUpperCase().match(/\b(XXL|XL|XS)\b/);if(printed)out.size=printed[1];
   if(vector.length&&window.EMB?.motifs)out.found=findMotifs(vector,EMB.motifs);
