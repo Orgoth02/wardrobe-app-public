@@ -15,7 +15,7 @@ function load() {
   loading ??= Promise.all([
     Florence2ForConditionalGeneration.from_pretrained(MODEL, {
       device: 'wasm',
-      dtype: { embed_tokens: 'fp32', vision_encoder: 'fp32', encoder_model: 'q4', decoder_model_merged: 'q4' },
+      dtype: { embed_tokens: 'q4', vision_encoder: 'q4', encoder_model: 'q4', decoder_model_merged: 'q4' },
       progress_callback: p => {
         if (p.status !== 'progress') return;
         files[p.file] = [p.loaded, p.total];
