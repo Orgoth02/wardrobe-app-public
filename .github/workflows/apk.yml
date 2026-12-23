@@ -23,6 +23,8 @@ jobs:
         run: |
           if [ -z "$SIGNING_KEY" ]; then echo "::error::Add the SIGNING_KEY secret first (Settings > Secrets and variables > Actions)."; exit 1; fi
           echo "$SIGNING_KEY" | tr -d '[:space:]' | base64 -d > app/debug.keystore
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
       - name: Prepare the recognition model
         run: |
           pip install --quiet onnxruntime tokenizers==0.22.2 numpy
