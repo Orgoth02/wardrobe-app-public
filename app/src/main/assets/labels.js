@@ -6,5 +6,6 @@ window.LABELS={
 "Dress":["Casual dress","Cocktail dress","Maxi dress","Sundress","Formal gown","Jumpsuit","Romper","Overalls","Suit"],
 "Shoes":["Sneakers","Running shoes","High-top sneakers","Ankle boots","Tall boots","Work boots","Loafers","Dress shoes","High heels","Flats","Sandals","Flip-flops","Slippers"],
 "Accessory":["Baseball cap","Beanie","Sun hat","Scarf","Belt","Necktie","Sunglasses","Watch","Necklace","Earrings","Bracelet","Ring","Backpack","Handbag","Tote bag","Gloves","Socks"]},
+"details":["plain","a graphic print","a floral print","stripes","a plaid pattern","camouflage","polka dots","a large logo","a small embroidered logo"],
 "materials":["Cotton","Denim","Polyester","Wool","Leather","Linen","Nylon","Silk"]
 };

@@ -1,6 +1,7 @@
 package com.orgoth02.wardrobe;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
@@ -146,7 +147,7 @@ public class MainActivity extends Activity {
         close.setText("Back to my wardrobe");
         close.setOnClickListener(v -> dialog.dismiss());
         TextView help = new TextView(this);
-        help.setText("Store photos: press and hold the matching picture to save it.");
+        help.setText("Press and hold the matching picture to use it as your front or back photo.");
         help.setPadding(32, 8, 32, 16);
         WebView results = new WebView(this);
         results.getSettings().setJavaScriptEnabled(true);
@@ -200,11 +201,16 @@ public class MainActivity extends Activity {
                 ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
                 sized.compress(Bitmap.CompressFormat.JPEG, 85, jpeg);
                 String encoded = Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP);
-                web.post(() -> {
-                    web.evaluateJavascript("window.onStorePhoto(" + JSONObject.quote(itemId) + ",'" + encoded + "')", null);
-                    dialog.dismiss();
-                    Toast.makeText(this, "Store photo saved", Toast.LENGTH_SHORT).show();
-                });
+                web.post(() -> new AlertDialog.Builder(this)
+                        .setTitle("Replace which photo?")
+                        .setItems(new String[]{"Front photo", "Back photo"}, (choice, which) -> {
+                            web.evaluateJavascript("window.onStorePhoto(" + JSONObject.quote(itemId) + ",'" + encoded + "','"
+                                    + (which == 0 ? "front" : "back") + "')", null);
+                            dialog.dismiss();
+                            Toast.makeText(this, "Photo replaced", Toast.LENGTH_SHORT).show();
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show());
             } catch (Exception e) {
                 web.post(() -> Toast.makeText(this, "Couldn't save that picture. Try another.", Toast.LENGTH_SHORT).show());
             }

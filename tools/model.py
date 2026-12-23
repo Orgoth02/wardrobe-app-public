@@ -28,6 +28,7 @@ def embed(prompt):
 labels = (assets / "labels.js").read_text().split("=", 1)[1].strip().rstrip(";")
 labels = json.loads(labels)
 out = {"types": {t: embed(f"a photo of a {t.lower()}, a piece of clothing or accessory") for g in labels["types"].values() for t in g},
+       "details": {d: embed("a photo of plain solid color clothing" if d == "plain" else f"a photo of clothing with {d}") for d in labels["details"]},
        "materials": {m: embed(f"a photo of clothing made of {m.lower()}") for m in labels["materials"]}}
 (assets / "embeddings.js").write_text("window.EMB=" + json.dumps(out) + ";")
 

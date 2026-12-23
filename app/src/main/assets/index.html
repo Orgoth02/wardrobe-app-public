@@ -44,7 +44,7 @@ button:active,.btn:active{transform:scale(.95)}
 .card[aria-pressed=true]{border:2px solid #0071e3;padding:11px}
 .empty{text-align:center;color:var(--muted);padding:40px 16px}
 </style>
-<div class="top">My Wardrobe<button id="theme" type="button">Dark</button></div>
+<div class="top">My Wardrobe<button id="smart" type="button" style="left:8px;right:auto">Smart scan</button><button id="theme" type="button">Dark</button></div>
 <main>
 <section id="v-closet">
   <div class="hero">
@@ -115,12 +115,22 @@ dt{font-size:13px;color:var(--muted)}
   <button data-tab="ideas">Ideas</button>
 </nav>
 
+<dialog id="smartDlg">
+  <h2>Smart scan</h2>
+  <p class="meta" style="margin-top:8px">Describes each item in detail, like "White Ralph Lauren Big Pony polo with red sun print". It uses Google's Gemini with your own free key.</p>
+  <p class="meta" style="margin-top:8px">1. On your browser go to aistudio.google.com/apikey<br>2. Sign in and create an API key<br>3. Copy it and paste it here</p>
+  <label class="field">Your Gemini key<input id="key" type="password" autocomplete="off"></label>
+  <p class="meta" style="margin-top:8px">When this is on, photos of items and tags are sent to Google. On the free plan Google may use them to improve its products. Don't include people or anything private. You must be 18 or older.</p>
+  <p class="meta" id="keyNote" aria-live="polite"></p>
+  <div class="end"><button type="button" class="btn link" id="keyRemove">Turn off</button><button type="button" class="btn ghost" id="keyClose">Close</button><button type="button" class="btn" id="keySave">Save key</button></div>
+</dialog>
+
 <dialog id="viewDlg">
   <div class="stage"><img id="vPhoto" alt=""></div>
   <div class="chips" id="vViews" style="justify-content:center;margin-top:12px" hidden></div>
-  <h2 id="vName"></h2><p id="vBrand"></p>
+  <h2 id="vName"></h2><p id="vBrand"></p><p class="meta" id="vAbout" style="text-align:center;margin-top:8px"></p>
   <dl id="vInfo"></dl>
-  <button type="button" class="btn ghost" id="vFind" style="width:100%;margin-top:16px">Find store photos</button>
+  <button type="button" class="btn ghost" id="vFind" style="width:100%;margin-top:16px">Replace with a store photo</button>
   <div class="end"><button class="btn ghost" id="vClose">Close</button><button class="btn" id="vEdit">Edit</button></div>
 </dialog>
 
@@ -129,7 +139,7 @@ dt{font-size:13px;color:var(--muted)}
   <img id="preview" class="photo" alt="Your item">
   <p class="meta" id="scanNote" aria-live="polite"></p>
   <button type="button" class="btn link" id="bgBtn" hidden></button>
-  <label class="field">Name<input id="fName" maxlength="60" placeholder="White T-shirt"></label>
+  <label class="field">Name<input id="fName" maxlength="90" placeholder="White T-shirt"></label>
   <div class="field">Back photo
     <img id="backPreview" class="photo" alt="Back of the item" hidden>
     <div class="actions" style="margin-top:4px"><label class="btn ghost">Take back photo<input id="backCam" type="file" accept="image/*" capture="environment" hidden></label><label class="btn ghost">Choose<input id="backPick" type="file" accept="image/*" hidden></label><button type="button" class="btn link" id="backDrop" hidden>Remove</button></div>
@@ -294,9 +304,10 @@ function sizeSelect(label,id,options,value,change){
 function renderSize(){
   const cat=CATOF[$("fType").value],v=$("fSize").value,box=$("sizeBox");
   if(cat==="Bottom"){
-    const w=(v.match(/W(\d+)/)||[])[1]||"",len=(v.match(/L(\d+)/)||[])[1]||"";
-    const set=()=>$("fSize").value=[$("sWaist").value&&"W"+$("sWaist").value,$("sLength").value&&"L"+$("sLength").value].filter(Boolean).join(" ");
-    box.replaceChildren(sizeSelect("Waist (inches)","sWaist",range(22,54).map(n=>[String(n),String(n)]),w,set),sizeSelect("Length (inches)","sLength",range(24,38).map(n=>[String(n),String(n)]),len,set));
+    const l=el("label","field","Size (waist x length)"),sel=el("select");sel.id="sBottom";sel.append(new Option("Not set",""));
+    for(const w of range(24,50)){const g=el("optgroup");g.label="Waist "+w;g.append(...range(26,36).map(n=>new Option(w+"x"+n,w+"x"+n)));sel.append(g)}
+    if(v&&!sel.querySelector('option[value="'+CSS.escape(v)+'"]'))sel.append(new Option(v,v));
+    sel.value=v;sel.onchange=()=>{touched.add("fSize");$("fSize").value=sel.value};l.append(sel);box.replaceChildren(l);
   }else{
     const options=cat==="Shoes"?range(1,16,.5).map(n=>["US "+n,"US "+n]):Object.entries(SIZES).filter(([k])=>k);
     box.replaceChildren(sizeSelect(cat==="Shoes"?"Shoe size (US)":"Size","sSize",options,v,()=>$("fSize").value=$("sSize").value));
@@ -306,7 +317,7 @@ function renderSize(){
 function sizeFor(cat,text){
   const t=String(text||"").toUpperCase();
   const pair=t.match(/(?:^|\D)W?\s?(\d{2})\s?(?:[X\/×]\s?L?|\s?L)\s?(\d{2})(?!\d)/),shoe=t.match(/US\s?(\d{1,2}(?:\.5)?)/);
-  const waist=pair&&pair[1]>=22&&pair[1]<=54&&pair[2]>=24&&pair[2]<=38?"W"+pair[1]+" L"+pair[2]:"";
+  const waist=pair&&pair[1]>=24&&pair[1]<=50&&pair[2]>=26&&pair[2]<=36?pair[1]+"x"+pair[2]:"";
   if(cat==="Bottom")return waist;
   if(cat==="Shoes")return shoe?"US "+shoe[1]:"";
   if(cat)return tagSize(t);
@@ -315,7 +326,7 @@ function sizeFor(cat,text){
 function typeChosen(){
   const t=$("fType").value;
   const cat=CATOF[t],size=$("fSize").value;
-  if(size&&cat){const kind=/^W|^L\d/.test(size)?"Bottom":/^US/.test(size)?"Shoes":"letters";if(kind!==(cat==="Bottom"||cat==="Shoes"?cat:"letters"))$("fSize").value=""}
+  if(size&&cat){const kind=/^\d\dx\d\d$/.test(size)?"Bottom":/^US/.test(size)?"Shoes":"letters";if(kind!==(cat==="Bottom"||cat==="Shoes"?cat:"letters"))$("fSize").value=""}
   renderSize();if(!t)return;
   const d=defaults(t);for(const[id,v]of[["fStyle",d.style],["fSeason",d.season],["fMaterial",d.material]])if(v&&!touched.has(id))$(id).value=v;
   autoName();
@@ -331,7 +342,7 @@ function showDialog(title,values,src,isEdit){
   touched=new Set();naming=!isEdit;backPhoto=values.back||null;paintBack();renderSize();$("bgBtn").hidden=true;$("bgBtn").disabled=false;openColors(false);paintColor();$("guesses").hidden=true;if(!$("itemDlg").open)$("itemDlg").showModal();
 }
 function viewItem(it){
-  $("vPhoto").alt=it.name;$("viewDlg").dataset.id=it.id;showViews(it,"Front");$("vFind").onclick=()=>findOnline(it);$("vFind").hidden=!window.AndroidScan;$("vName").textContent=it.name;$("vBrand").textContent=it.brand||"";
+  $("vPhoto").alt=it.name;$("viewDlg").dataset.id=it.id;showViews(it,"Front");$("vFind").onclick=()=>findOnline(it);$("vFind").hidden=!window.AndroidScan;$("vName").textContent=it.name;$("vAbout").textContent=it.details||"";$("vBrand").textContent=it.brand||"";
   const uses=outfits.filter(o=>o.items.includes(it.id)).length;
   $("vInfo").replaceChildren(...[["Size",it.size||"Not set"],["Color",colorLine(it.color)],["Material",it.material||"Not set"],["Type",it.type||it.cat],["Style",it.style],["Weather",it.season],["Saved outfits",uses]].map(([k,v])=>{const d=el("div");const dd=el("dd");dd.append(v instanceof Node?v:String(v));d.append(el("dt",null,k),dd);return d}));
   $("vEdit").onclick=()=>{$("viewDlg").close();openItem(it)};
@@ -345,7 +356,8 @@ $("tag").onchange=async e=>{
   $("scanNote").textContent="Reading the tag…";
   try{
     const shot=await shrink(file,1600);
-    const r=await sample.json("This is a photo of a clothing or shoe tag. Reply with JSON only: {\"brand\":string,\"size\":string,\"material\":one of "+MATERIALS.join("|")+"}. Use an empty string for anything you cannot read, or Not set for material. Use Blend if no fiber is over half. Do not guess.",{images:[shot.blob],modelTier:"default",tag:true});
+    const ask=getKey()?(t,o)=>askGemini(t,o.images[0],getKey()).catch(()=>sample.json(t,o)):sample.json;
+    const r=await ask("This is a photo of a clothing or shoe tag. Reply with JSON only: {\"brand\":string,\"size\":string,\"material\":one of "+MATERIALS.join("|")+"}. Use an empty string for anything you cannot read, or Not set for material. Use Blend if no fiber is over half. Do not guess.",{images:[shot.blob],modelTier:"default",tag:true});
     if(run!==scanRun)return;
     const brand=String(r?.brand||"").slice(0,40),size=sizeFor(CATOF[$("fType").value],r?.size);
     if(brand)$("fBrand").value=brand;if(size){$("fSize").value=size;renderSize()}
@@ -372,15 +384,18 @@ for(const id of["backCam","backPick"])$(id).onchange=async e=>{
 /* Store pictures: searched by words only, so your own photo is never sent anywhere. */
 function findOnline(it){
   if(!window.AndroidScan?.findOnline)return;
-  AndroidScan.findOnline(it.id,[it.brand,it.color==="Multi"?"multicolor":it.color,it.type||it.cat].filter(Boolean).join(" "));
+  AndroidScan.findOnline(it.id,it.detailed?it.name:[it.brand,it.color==="Multi"?"multicolor":it.color,it.type||it.cat].filter(Boolean).join(" "));
 }
-window.onStorePhoto=async(id,b64)=>{
+window.onStorePhoto=async(id,b64,side)=>{
   const it=items.find(i=>i.id===id);if(!it)return;
-  it.storePhoto="data:image/jpeg;base64,"+b64;await store.put(it);
-  if($("viewDlg").open&&$("viewDlg").dataset.id===id)showViews(it,"Store");
+  const picture=await (await fetch("data:image/jpeg;base64,"+b64)).blob(),cut=await cutout(picture);
+  const data=await toData(cut?cut.clear:picture);
+  if(side==="back")it.back=data;else{it.image=data;it.cut=!!cut}
+  await store.put(it);render();
+  if($("viewDlg").open&&$("viewDlg").dataset.id===id)showViews(it,side==="back"?"Back":"Front");
 };
 function showViews(it,which){
-  const views={Front:store.src(it),...(it.back&&{Back:it.back}),...(it.storePhoto&&{Store:it.storePhoto})};
+  const views={Front:store.src(it),...(it.back&&{Back:it.back})};
   const now=views[which]?which:"Front";$("vPhoto").src=views[now];
   $("vViews").hidden=Object.keys(views).length<2;
   chips($("vViews"),Object.keys(views),now,v=>showViews(it,v));
@@ -431,7 +446,7 @@ function setPhoto(useCut){
 async function nextInQueue(){
   const file=queue.shift();
   if(!file){if($("itemDlg").open)$("itemDlg").close();return}
-  let shot;try{shot=await shrink(file)}catch(e){$("storeNote").textContent="One photo couldn't be read. Try a JPEG or PNG.";return nextInQueue()}
+  let shot;try{shot=await shrink(file,1200)}catch(e){$("storeNote").textContent="One photo couldn't be read. Try a JPEG or PNG.";return nextInQueue()}
   editing=null;blob=original=shot.blob;cleared=null;const run=++scanRun;
   if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(blob);
   showDialog(queue.length?"New item ("+queue.length+" more after this)":"New item",{name:"",type:"",color:shot.color,style:"Any",season:"Any"},previewUrl,false);
@@ -443,10 +458,32 @@ async function nextInQueue(){
     $("saveItem").disabled=false;
     if(cut){cleared=cut.clear;forScan=cut.onWhite;setPhoto(true);if(!touched.has("fColor")){$("fColor").value=cut.color;paintColor()}}
   }
-  await recognise(forScan,run);
+  await recognise(forScan,run,shot.blob);
   if(run===scanRun&&window.AndroidScan&&!cleared)$("scanNote").textContent+=" The background couldn't be removed from this one.";
 }
-async function recognise(image,run){
+let extra={};
+async function recognise(image,run,full){
+  extra={};
+  const key=getKey();let problem="";
+  if(key&&full){
+    $("scanNote").textContent="Smart scan is looking closely…";$("saveItem").disabled=true;
+    try{
+      const r=await askGemini(describePrompt(),full,key);
+      if(run!==scanRun)return;
+      const ok={type:Object.keys(CATOF),color:COLORS,material:MATERIALS,style:STYLES,season:SEASONS};
+      for(const k of["type","color","material","style","season","brand"]){const v=r?.[k];if(!touched.has(FIELDS[k])&&typeof v==="string"&&v&&(k==="brand"||ok[k].includes(v))){$(FIELDS[k]).value=v.slice(0,60);touched.add(FIELDS[k])}}
+      paintColor();typeChosen();
+      const size=sizeFor(CATOF[$("fType").value],r?.size);if(size&&!touched.has("fSize")){$("fSize").value=size;renderSize()}
+      if(!touched.has("fName")&&r?.name){$("fName").value=String(r.name).slice(0,90);touched.add("fName");extra.detailed=true}
+      extra.details=String(r?.details||"").slice(0,300);
+      $("saveItem").disabled=false;$("scanNote").textContent="Smart scan filled this in. Check it before saving.";
+      return;
+    }catch(e){
+      if(run!==scanRun)return;
+      problem=(e.message.startsWith("Smart")?e.message:"Smart scan failed.")+" Used the phone's scan instead. ";
+      $("saveItem").disabled=false;
+    }
+  }
   if(!sample){$("scanNote").textContent="Check the color and pick the type.";return}
   $("scanNote").textContent="Looking at your photo…";
   try{
@@ -455,12 +492,14 @@ async function recognise(image,run){
     const allowed={type:Object.keys(CATOF),color:COLORS,style:STYLES,season:SEASONS,material:MATERIALS};
     for(const k in FIELDS){const v=r?.[k];if(!touched.has(FIELDS[k])&&typeof v==="string"&&v&&(k==="brand"||allowed[k]?.includes(v)))$(FIELDS[k]).value=v.slice(0,60)}
     typeChosen();
+    if(r?.detail&&!touched.has("fName")&&$("fName").value){$("fName").value=($("fName").value+" with "+r.detail).slice(0,90);touched.add("fName");extra.detailed=true}
     const others=(r?.others||[]).filter(t=>CATOF[t]);
     if(r?.type&&others.length){
       $("guesses").hidden=false;
       $("guesses").replaceChildren(...[r.type,...others].map(t=>{const b=el("button","chip",t);b.type="button";b.setAttribute("aria-pressed",t===$("fType").value);b.onclick=()=>{$("fType").value=t;touched.add("fType");typeChosen();[...$("guesses").children].forEach(x=>x.setAttribute("aria-pressed",x===b))};return b}));
     }
-    $("scanNote").textContent=r?.type?"Best guess below. Not right? Tap another or pick a type.":"Choose a type. Scan the tag for size.";
+    $("scanNote").textContent=problem+(r?.type?"Best guess below. Not right? Tap another or pick a type.":"Choose a type. Scan the tag for size.");
+    if(r?.size&&!touched.has("fSize")){const z=sizeFor(CATOF[$("fType").value],r.size);if(z){$("fSize").value=z;renderSize()}}
   }catch(e){if(run===scanRun)$("scanNote").textContent="Couldn't scan automatically. Fill in the details below."}
 }
 for(const id of["cam","pick"])$(id).onchange=e=>{
@@ -471,6 +510,7 @@ for(const id of["cam","pick"])$(id).onchange=e=>{
 $("saveItem").onclick=async()=>{
   const rec=editing?{...editing}:{id:uid(),kind:"item"};
   for(const k in FIELDS)rec[k]=$(FIELDS[k]).value.trim();
+  if(!editing)Object.assign(rec,extra);
   if(!rec.type){$("scanNote").textContent="Choose a type first.";return}
   rec.cat=CATOF[rec.type];
   rec.name=rec.name||rec.color+" "+rec.type.toLowerCase();
@@ -607,9 +647,41 @@ const phoneScan={json:async(prompt,o)=>{
     Object.assign(out,defaults(out.type));
     out.material=out.material||(sure>.5?material:"");
   }
+  const printed=text.toUpperCase().match(/\b(XXL|XL|XS)\b/);if(printed)out.size=printed[1];
+  if(vector.length&&window.EMB?.details){const [d,sure]=rank(vector,EMB.details)[0];if(d!=="plain"&&sure>.45)out.detail=d}
   if(!out.type&&!out.brand)throw 0;
   return out;
 }};
+
+/* ---------- smart scan ---------- */
+const getKey=()=>{try{return localStorage.getItem("geminiKey")||""}catch(e){return""}};
+const MODELS=["gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite"];
+async function askGemini(prompt,photo,key){
+  const data=(await toData(photo)).split(",")[1];
+  let status=0;
+  for(const model of MODELS){
+    const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),30000);
+    try{
+      const res=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",signal:stop.signal,
+        headers:{"Content-Type":"application/json","x-goog-api-key":key},
+        body:JSON.stringify({contents:[{parts:[{inline_data:{mime_type:photo.type||"image/jpeg",data}},{text:prompt}]}],generationConfig:{responseMimeType:"application/json"}})});
+      status=res.status;
+      if(res.ok){const j=await res.json();return JSON.parse(j.candidates[0].content.parts.map(p=>p.text||"").join(""))}
+      if(![404,429,500,503].includes(status))break;
+    }catch(e){status=status||-1}
+    finally{clearTimeout(timer)}
+  }
+  throw new Error(status===429?"Smart scan hit its free limit.":status===400||status===401||status===403?"Smart scan didn't accept your key.":"Smart scan couldn't connect.");
+}
+const describePrompt=()=>"You catalogue clothing for a wardrobe app. Look closely at the item and reply with JSON only, using these keys. "+
+  "name: a specific shopping-style title in under 90 characters, covering color, brand, line or logo style (for example Big Pony), garment, and the main graphic or pattern (for example a polo with a red sun and ink flowers). "+
+  "brand: only if a label or logo shows it, else empty. type: exactly one of "+Object.keys(CATOF).join("|")+". color: the main color of the item, exactly one of "+COLORS.join("|")+
+  ". material: exactly one of "+MATERIALS.join("|")+". style: exactly one of "+STYLES.slice(1).join("|")+". season: exactly one of "+SEASONS.join("|")+
+  ". size: only if readable on a label, else empty. details: one or two sentences on graphics, logos, pattern, fit and trim. Never invent text you cannot see.";
+$("smart").onclick=()=>{$("key").value=getKey();$("keyNote").textContent=getKey()?"Smart scan is on.":"Smart scan is off.";$("smartDlg").showModal()};
+$("keyClose").onclick=()=>$("smartDlg").close();
+$("keyRemove").onclick=()=>{try{localStorage.removeItem("geminiKey")}catch(e){}$("key").value="";$("keyNote").textContent="Smart scan is off."};
+$("keySave").onclick=()=>{const v=$("key").value.trim();if(!v){$("keyNote").textContent="Paste your key first.";return}try{localStorage.setItem("geminiKey",v);$("keyNote").textContent="Saved. Smart scan is on."}catch(e){$("keyNote").textContent="This phone couldn't save the key."}};
 
 /* ---------- tabs and start ---------- */
 let tab="closet";
@@ -624,7 +696,7 @@ renderIdeaChips();
     store=await cloudStore()||await localStore();
     const all=await store.load();
     all.sort((a,b)=>b.id.localeCompare(a.id));
-    items=all.filter(r=>r.kind==="item").map(r=>r.style==="Smart"?{...r,style:"Smart casual"}:r);outfits=all.filter(r=>r.kind==="outfit");
+    items=all.filter(r=>r.kind==="item").map(r=>r.style==="Smart"?{...r,style:"Smart casual"}:r).map(r=>({...r,size:String(r.size||"").replace(/^W(\d\d) L(\d\d)$/,"$1x$2")}));outfits=all.filter(r=>r.kind==="outfit");
     ready=true;render();
     $("storeNote").textContent=store.cloud?"":store.persists?"Saved only in this browser on this device.":"This browser can't save. Your closet will be lost when you close the page.";
   }catch(e){$("storeNote").textContent="Couldn't load your closet. Close the page and open it again.";return}
