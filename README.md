@@ -5,7 +5,7 @@ Android app: photograph your clothes, save outfits, get outfit ideas. Light and 
 **Get the APK:** open [Releases](../../releases/latest) on your phone, download `MyWardrobe.apk` and open it.
 Android will ask you to allow installs from your browser.
 
-Your photos and outfits stay on your phone. Detailed scan runs Florence-2 on the phone using a model bundled in the APK. No key or account.
+Your photos and outfits stay on your phone. Recognition uses Marqo FashionSigLIP, bundled in the APK. It runs on the phone.
 Store photo search sends only the item's name or brand, color and type to DuckDuckGo. Uninstalling the app deletes them.
 
 Builds are signed with a private key held in the `SIGNING_KEY` Actions secret. Never commit it.

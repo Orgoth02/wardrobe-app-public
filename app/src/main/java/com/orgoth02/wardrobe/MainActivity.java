@@ -38,7 +38,6 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -78,19 +77,7 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-                WebResourceResponse file = assets.shouldInterceptRequest(r.getUrl());
-                String path = r.getUrl().getPath();
-                if (file != null && path != null) {
-                    // Scripts loaded as modules are refused unless labelled correctly.
-                    if (path.endsWith(".js") || path.endsWith(".mjs")) file.setMimeType("text/javascript");
-                    if (path.endsWith(".wasm")) file.setMimeType("application/wasm");
-                    if (path.endsWith(".onnx")) {
-                        try {  // the size lets the model load without doubling its memory use
-                            file.setResponseHeaders(Collections.singletonMap("Content-Length", String.valueOf(file.getData().available())));
-                        } catch (IOException ignored) { }
-                    }
-                }
-                return file;
+                return assets.shouldInterceptRequest(r.getUrl());
             }
 
             @Override
@@ -299,10 +286,12 @@ public class MainActivity extends Activity {
         Bitmap full = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
         int side = Math.min(full.getWidth(), full.getHeight());
         Bitmap square = Bitmap.createBitmap(full, (full.getWidth() - side) / 2, (full.getHeight() - side) / 2, side, side);
+        while (square.getWidth() >= SIZE * 2)  // shrink in halves so fine print isn't lost
+            square = Bitmap.createScaledBitmap(square, square.getWidth() / 2, square.getWidth() / 2, true);
         Bitmap small = Bitmap.createScaledBitmap(square, SIZE, SIZE, true);
         int[] pixels = new int[SIZE * SIZE];
         small.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE);
-        float[] mean = {0.48145466f, 0.4578275f, 0.40821073f}, std = {0.26862954f, 0.26130258f, 0.27577711f};
+        float[] mean = {0.5f, 0.5f, 0.5f}, std = {0.5f, 0.5f, 0.5f};
         FloatBuffer input = FloatBuffer.allocate(3 * SIZE * SIZE);
         for (int c = 0; c < 3; c++)
             for (int p : pixels) input.put((((p >> (16 - 8 * c)) & 255) / 255f - mean[c]) / std[c]);

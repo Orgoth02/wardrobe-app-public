@@ -44,7 +44,7 @@ button:active,.btn:active{transform:scale(.95)}
 .card[aria-pressed=true]{border:2px solid #0071e3;padding:11px}
 .empty{text-align:center;color:var(--muted);padding:40px 16px}
 </style>
-<div class="top">My Wardrobe<button id="smart" type="button" style="left:8px;right:auto">Detailed scan</button><button id="theme" type="button">Dark</button></div>
+<div class="top">My Wardrobe<button id="theme" type="button">Dark</button></div>
 <main>
 <section id="v-closet">
   <div class="hero">
@@ -114,14 +114,6 @@ dt{font-size:13px;color:var(--muted)}
   <button data-tab="outfits">Outfits</button>
   <button data-tab="ideas">Ideas</button>
 </nav>
-
-<dialog id="smartDlg">
-  <h2>Detailed scan</h2>
-  <p class="meta" style="margin-top:8px">Looks at prints, logos and patterns and writes a fuller name. It runs on your phone: no account or key, and your photos stay here.</p>
-  <p class="meta" style="margin-top:8px">Each item can take a while to describe. You can save it right away and the name will catch up.</p>
-  <p class="meta" id="keyNote" aria-live="polite" style="margin-top:8px"></p>
-  <div class="end"><button type="button" class="btn link" id="detailOff">Turn off</button><button type="button" class="btn ghost" id="keyClose">Close</button><button type="button" class="btn" id="detailOn">Turn on</button></div>
-</dialog>
 
 <dialog id="viewDlg">
   <div class="stage"><img id="vPhoto" alt=""></div>
@@ -291,7 +283,7 @@ $("colorBtn").onclick=()=>openColors($("colorGrid").hidden);
 let naming=false;
 function autoName(){
   const type=$("fType").value;
-  if(naming&&extra.details&&!userTypedName){$("fName").value=titleFrom(extra.details,$("fBrand").value.trim(),$("fColor").value,type);return}
+  if(naming&&extra.found&&!userTypedName){if(type)$("fName").value=titleFrom(extra.found,$("fBrand").value.trim(),$("fColor").value,type);return}
   if(!naming||touched.has("fName")||!type)return;
   const brand=$("fBrand").value.trim(),color=$("fColor").value;
   $("fName").value=[brand,color==="Multi"?"Multicolor":color,type==="T-shirt"?type:type.toLowerCase()].filter(Boolean).join(" ").slice(0,60);
@@ -445,7 +437,7 @@ function setPhoto(useCut){
   $("bgBtn").onclick=()=>setPhoto(!useCut);
 }
 async function nextInQueue(){
-  pending=null;userTypedName=false;
+  userTypedName=false;
   const file=queue.shift();
   if(!file){if($("itemDlg").open)$("itemDlg").close();return}
   let shot;try{shot=await shrink(file,1200)}catch(e){$("storeNote").textContent="One photo couldn't be read. Try a JPEG or PNG.";return nextInQueue()}
@@ -461,13 +453,9 @@ async function nextInQueue(){
     if(cut){cleared=cut.clear;forScan=cut.onWhite;setPhoto(true);if(!touched.has("fColor")){$("fColor").value=cut.color;paintColor()}}
   }
   await recognise(forScan,run);
-  if(run===scanRun&&window.AndroidScan&&detailOn()){
-    pending={id:null,typedName:touched.has("fName")&&!extra.detailed};
-    addDetail(run,forScan,pending);
-  }
   if(run===scanRun&&window.AndroidScan&&!cleared)$("scanNote").textContent+=" The background couldn't be removed from this one.";
 }
-let extra={},pending=null,userTypedName=false;
+let extra={},userTypedName=false;
 $("fName").addEventListener("input",()=>userTypedName=true);
 async function recognise(image,run){
   extra={};const problem="";
@@ -478,8 +466,8 @@ async function recognise(image,run){
     if(run!==scanRun)return;
     const allowed={type:Object.keys(CATOF),color:COLORS,style:STYLES,season:SEASONS,material:MATERIALS};
     for(const k in FIELDS){const v=r?.[k];if(!touched.has(FIELDS[k])&&typeof v==="string"&&v&&(k==="brand"||allowed[k]?.includes(v)))$(FIELDS[k]).value=v.slice(0,60)}
+    if(r?.found)extra.found=r.found;
     typeChosen();
-    if(r?.detail&&!touched.has("fName")&&$("fName").value){$("fName").value=($("fName").value+" with "+r.detail).slice(0,90);touched.add("fName");extra.detailed=true}
     const others=(r?.others||[]).filter(t=>CATOF[t]);
     if(r?.type&&others.length){
       $("guesses").hidden=false;
@@ -497,8 +485,7 @@ for(const id of["cam","pick"])$(id).onchange=e=>{
 $("saveItem").onclick=async()=>{
   const rec=editing?{...editing}:{id:uid(),kind:"item"};
   for(const k in FIELDS)rec[k]=$(FIELDS[k]).value.trim();
-  if(!editing)Object.assign(rec,extra);
-  if(!editing&&pending){pending.id=rec.id;pending.typedName=pending.typedName||userTypedName;pending=null}
+  if(!editing&&extra.found){rec.detailed=true;rec.details=describeFound(extra.found,rec.brand)}
   if(!rec.type){$("scanNote").textContent="Choose a type first.";return}
   rec.cat=CATOF[rec.type];
   rec.name=rec.name||rec.color+" "+rec.type.toLowerCase();
@@ -633,69 +620,41 @@ const phoneScan={json:async(prompt,o)=>{
     const types=rank(vector,EMB.types),[material,sure]=rank(vector,EMB.materials)[0];
     out.type=types[0][0];out.others=types.slice(1,4).map(t=>t[0]);
     Object.assign(out,defaults(out.type));
-    out.material=out.material||(sure>.5?material:"");
+    out.material=out.material||(sure>.8?material:"");
   }
   const printed=text.toUpperCase().match(/\b(XXL|XL|XS)\b/);if(printed)out.size=printed[1];
-  if(vector.length&&window.EMB?.details){const [d,sure]=rank(vector,EMB.details)[0];if(d!=="plain"&&sure>.45)out.detail=d}
+  if(vector.length&&window.EMB?.motifs)out.found=findMotifs(vector,EMB.motifs);
   if(!out.type&&!out.brand)throw 0;
   return out;
 }};
 
-/* ---------- detailed scan, on the phone ---------- */
-const store_=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){return null}};
-store_("geminiKey",null);
-/* If the phone ran out of memory last time, the app restarts: switch the feature off instead of crashing again. */
-let crashed=false;if(store_("detailBusy")){crashed=true;store_("detail","off");store_("detailBusy",null)}
-window.caches?.delete("transformers-cache").catch(()=>{});  // copy downloaded by an earlier version
-const detailOn=()=>store_("detail")!=="off";
-let worker=null,jobId=0;const jobs={};
-function job(message){
-  if(!worker){
-    worker=new Worker("describe.js",{type:"module"});
-    worker.onmessage=({data})=>{
-      const j=jobs[data.id];if(!j)return;delete jobs[data.id];if(!Object.keys(jobs).length)store_("detailBusy",null);
-      data.type==="done"?j.ok(data.text):j.no(new Error(data.error));
-    };
-    worker.onerror=()=>{for(const k in jobs){jobs[k].no(new Error("worker failed"));delete jobs[k]}worker=null;store_("detailBusy",null)};
-  }
-  return new Promise((ok,no)=>{const id=++jobId;jobs[id]={ok,no};store_("detailBusy","1");worker.postMessage({...message,id})});
+/* ---------- names that describe the logo and print ---------- */
+/* How much more the photo looks like each print than like plain cloth. */
+function findMotifs(vector,table){
+  const n=Math.hypot(...vector),score=e=>100*e.reduce((sum,v,i)=>sum+v*vector[i]/n,0),plain=score(table.plain);
+  return Object.entries(table).filter(([k])=>k!=="plain").map(([k,e])=>[k,score(e)-plain]).sort((a,b)=>b[1]-a[1]);
 }
-const MOTIF=/\b(?:(?:red|black|white|blue|green|yellow|orange|pink|purple|gold|gray|grey|brown)\s+)?(?:circle|sun|moon|flowers?|blossoms?|roses?|leaves|dragon|skull|star|heart|eagle|tiger|bear|butterfly|flames?|stripes?|checks?|plaid|camouflage|lettering|writing|characters|horse|polo player)\b/gi;
-function titleFrom(caption,brand,color,type){
-  const found=[...new Set((caption.match(MOTIF)||[]).map(m=>m.toLowerCase()))];
-  const pony=/ralph lauren|polo/i.test(brand)&&found.some(m=>/horse|polo player/.test(m));
-  const motifs=found.filter(m=>!(pony&&/horse|polo player/.test(m))).slice(0,3);
-  const head=[color==="Multi"?"Multicolor":color,brand,pony?"pony logo":"",type?type.toLowerCase():"item"].filter(Boolean).join(" ");
-  const tail=motifs.length?" with "+(motifs.length>1?motifs.slice(0,-1).join(", ")+" and "+motifs.at(-1):motifs[0]):"";
+function pick(found,brand){
+  const ponyBrand=/ralph lauren|polo/i.test(brand),isPony=k=>/pony/.test(k);
+  const pony=found.find(([k,s])=>isPony(k)&&s>(ponyBrand?4:8));
+  const rest=found.filter(([k])=>!isPony(k)),best=rest[0]?.[1]||0,prints=[];
+  for(const[k,s]of rest){
+    if(s<3.5||s<best-3||prints.length===2)break;
+    if(k==="red circle"&&prints.includes("red sun"))continue;
+    prints.push(k);
+  }
+  return {pony:pony?(pony[0]==="big pony logo"?"Big Pony":"small pony logo"):"",prints};
+}
+function titleFrom(found,brand,color,type){
+  const {pony,prints}=pick(found,brand),kind=type==="T-shirt"?type:type.toLowerCase();
+  const head=[color==="Multi"?"Multicolor":color,brand,pony==="Big Pony"?pony:"",kind].filter(Boolean).join(" ");
+  const extras=[...(pony==="small pony logo"?[pony]:[]),...prints];
+  const tail=extras.length?" with "+(extras.length>1?extras.slice(0,-1).join(", ")+" and "+extras.at(-1):extras[0]):"";
   return (head+tail).slice(0,90);
 }
-function paintDetail(){const on=detailOn();$("keyNote").textContent=on?"Detailed scan is on.":crashed?"Detailed scan was switched off because the app closed while it was running. Your phone may not have enough memory.":"Detailed scan is off.";$("detailOn").hidden=on;$("detailOff").hidden=!on}
-$("smart").onclick=()=>{if(!$("detailOn").disabled)paintDetail();$("smartDlg").showModal()};
-$("keyClose").onclick=()=>$("smartDlg").close();
-$("detailOff").onclick=()=>{store_("detail","off");worker?.terminate();worker=null;paintDetail()};
-$("detailOn").onclick=async()=>{
-  $("detailOn").disabled=true;$("keyNote").textContent="Getting it ready…";crashed=false;
-  try{await job({type:"load"});store_("detail",null);paintDetail()}
-  catch(e){$("keyNote").textContent="It couldn't start on this phone. Close other apps and try again."}
-  $("detailOn").disabled=false;
-};
-
-/* Writes the fuller name after the quick scan. It may finish after the item has been saved. */
-async function addDetail(run,image,target){
-  const note=t=>{if(run===scanRun)$("scanNote").textContent=t};
-  note("Writing a detailed name… you can save now and it will catch up.");
-  let caption;
-  try{caption=await job({type:"describe",blob:image})}catch(e){note("The detailed scan didn't work on this one. The quick scan is filled in.");return}
-  const saved=target.id&&items.find(i=>i.id===target.id);
-  if(saved){
-    saved.details=caption;
-    if(!target.typedName){saved.name=titleFrom(caption,saved.brand,saved.color,saved.type);saved.detailed=true}
-    await store.put(saved);render();return;
-  }
-  if(run!==scanRun)return;
-  extra={details:caption,detailed:true};
-  if(!target.typedName){$("fName").value=titleFrom(caption,$("fBrand").value.trim(),$("fColor").value,$("fType").value);touched.add("fName")}
-  note("Detailed name filled in. Check it before saving.");
+function describeFound(found,brand){
+  const {pony,prints}=pick(found,brand),all=[pony&&(pony==="Big Pony"?"big pony logo":pony),...prints].filter(Boolean);
+  return all.length?"Spotted: "+all.join(", ")+".":"";
 }
 
 /* ---------- tabs and start ---------- */

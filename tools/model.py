@@ -4,14 +4,15 @@ import numpy as np, onnxruntime as ort
 from tokenizers import Tokenizer
 
 assets = pathlib.Path("app/src/main/assets")
-base = "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/"
+# FashionSigLIP: a model trained on clothing (Apache 2.0).
+base = "https://huggingface.co/Marqo/marqo-fashionSigLIP/resolve/main/"
 work = pathlib.Path("build/model"); work.mkdir(parents=True, exist_ok=True)
 
 def get(name, dest):
     urllib.request.urlretrieve(base + name, dest)
 
-get("onnx/vision_model_quantized.onnx", assets / "vision.onnx")
-get("onnx/text_model_quantized.onnx", work / "text.onnx")
+get("onnx/vision_model_q4.onnx", assets / "vision.onnx")
+get("onnx/text_model_q4.onnx", work / "text.onnx")
 get("tokenizer.json", work / "tokenizer.json")
 
 text = ort.InferenceSession(str(work / "text.onnx"))
@@ -19,7 +20,7 @@ tok = Tokenizer.from_file(str(work / "tokenizer.json"))
 names = [i.name for i in text.get_inputs()]
 
 def embed(prompt):
-    ids = np.array([tok.encode(prompt).ids], dtype=np.int64)
+    ids = np.array([(tok.encode(prompt).ids + [1] * 64)[:64]], dtype=np.int64)
     feed = {"input_ids": ids}
     if "attention_mask" in names: feed["attention_mask"] = np.ones_like(ids)
     v = text.run(["text_embeds"], feed)[0][0]
@@ -28,7 +29,7 @@ def embed(prompt):
 labels = (assets / "labels.js").read_text().split("=", 1)[1].strip().rstrip(";")
 labels = json.loads(labels)
 out = {"types": {t: embed(f"a photo of a {t.lower()}, a piece of clothing or accessory") for g in labels["types"].values() for t in g},
-       "details": {d: embed("a photo of plain solid color clothing" if d == "plain" else f"a photo of clothing with {d}") for d in labels["details"]},
+       "motifs": {m: embed("a photo of clothing with " + prompt) for m, prompt in labels["motifs"].items()},
        "materials": {m: embed(f"a photo of clothing made of {m.lower()}") for m in labels["materials"]}}
 (assets / "embeddings.js").write_text("window.EMB=" + json.dumps(out) + ";")
 
