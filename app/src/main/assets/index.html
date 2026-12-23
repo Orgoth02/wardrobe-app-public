@@ -350,7 +350,7 @@ $("tag").onchange=async e=>{
     const brand=String(r?.brand||"").slice(0,40),size=sizeFor(CATOF[$("fType").value],r?.size);
     if(brand)$("fBrand").value=brand;if(size){$("fSize").value=size;renderSize()}
     const mat=MATERIALS.includes(r?.material)&&r.material!=="Not set"?r.material:"";if(mat){$("fMaterial").value=mat;touched.add("fMaterial")}
-    if(brand)touched.add("fBrand");
+    if(brand){touched.add("fBrand");autoName()}
     const got=[brand&&"brand",size&&"size",mat&&"material"].filter(Boolean);
     $("scanNote").textContent=got.length?"Read from the tag: "+got.join(", ")+". Check they're right.":"Couldn't read the tag. Try closer, in good light.";
   }catch(err){if(run===scanRun)$("scanNote").textContent="Couldn't read the tag. Type the brand and size."}
