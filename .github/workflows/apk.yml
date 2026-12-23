@@ -27,6 +27,7 @@ jobs:
         run: |
           pip install --quiet onnxruntime tokenizers==0.22.2 numpy
           python tools/model.py
+          curl -fsSL -o app/src/main/assets/cutout.onnx https://github.com/danielgatis/rembg/releases/download/v0.0.0/silueta.onnx
       - run: gradle assembleDebug --no-daemon
       - name: Upload APK to Releases
         env:

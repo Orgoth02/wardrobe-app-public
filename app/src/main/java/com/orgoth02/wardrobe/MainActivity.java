@@ -27,6 +27,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
 import org.json.JSONArray;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -48,7 +49,8 @@ public class MainActivity extends Activity {
     private Uri shot;
     private static final int SIZE = 224;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private OrtSession model;
+    private static final int CUT = 320;
+    private OrtSession model, cutter;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -123,22 +125,64 @@ public class MainActivity extends Activity {
         chooser = null;
     }
 
+    /** Copies a bundled model to storage once per app version and opens it. */
+    private OrtSession load(String name) throws Exception {
+        long version = getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
+        File file = new File(getFilesDir(), name + "-" + version + ".onnx");
+        if (!file.exists()) {
+            File part = new File(getFilesDir(), name + ".part");
+            try (InputStream in = getAssets().open(name + ".onnx"); OutputStream out = new FileOutputStream(part)) {
+                byte[] buffer = new byte[1 << 16];
+                for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+            }
+            File[] old = getFilesDir().listFiles((dir, f) -> f.startsWith(name + "-"));
+            if (old != null) for (File f : old) f.delete();
+            if (!part.renameTo(file)) throw new IllegalStateException("model copy failed");
+        }
+        return OrtEnvironment.getEnvironment().createSession(file.getAbsolutePath(), new OrtSession.SessionOptions());
+    }
+
+    /** Returns the photo as a PNG whose background is transparent. */
+    private String removeBackground(String base64) throws Exception {
+        if (cutter == null) cutter = load("cutout");
+        byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+        Bitmap photo = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+        int w = photo.getWidth(), h = photo.getHeight(), n = CUT * CUT;
+        int[] pixels = new int[n];
+        Bitmap.createScaledBitmap(photo, CUT, CUT, true).getPixels(pixels, 0, CUT, 0, 0, CUT, CUT);
+        int peak = 1;
+        for (int p : pixels) peak = Math.max(peak, Math.max((p >> 16) & 255, Math.max((p >> 8) & 255, p & 255)));
+        float[] mean = {0.485f, 0.456f, 0.406f}, std = {0.229f, 0.224f, 0.225f};
+        FloatBuffer input = FloatBuffer.allocate(3 * n);
+        for (int c = 0; c < 3; c++)
+            for (int p : pixels) input.put((((p >> (16 - 8 * c)) & 255) / (float) peak - mean[c]) / std[c]);
+        input.rewind();
+        int[] mask = new int[n];
+        try (OnnxTensor tensor = OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), input, new long[]{1, 3, CUT, CUT});
+             OrtSession.Result result = cutter.run(Collections.singletonMap(cutter.getInputNames().iterator().next(), tensor))) {
+            float[][] out = ((float[][][][]) result.get(0).getValue())[0][0];
+            float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+            for (float[] row : out) for (float v : row) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+            float range = Math.max(hi - lo, 1e-6f);
+            for (int y = 0; y < CUT; y++)
+                for (int x = 0; x < CUT; x++) {
+                    float a = ((out[y][x] - lo) / range - 0.5f) * 2f + 0.5f;  // firmer edges
+                    mask[y * CUT + x] = Math.round(255 * Math.max(0f, Math.min(1f, a))) << 24;
+                }
+        }
+        Bitmap small = Bitmap.createBitmap(mask, CUT, CUT, Bitmap.Config.ARGB_8888);
+        int[] alpha = new int[w * h], colors = new int[w * h];
+        Bitmap.createScaledBitmap(small, w, h, true).getPixels(alpha, 0, w, 0, 0, w, h);
+        photo.getPixels(colors, 0, w, 0, 0, w, h);
+        for (int i = 0; i < colors.length; i++) colors[i] = (colors[i] & 0x00FFFFFF) | (alpha[i] & 0xFF000000);
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        Bitmap.createBitmap(colors, w, h, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, png);
+        return Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP);
+    }
+
     /** Turns a photo into the numbers that are compared with each clothing type. */
     private JSONArray describe(String base64) throws Exception {
-        if (model == null) {
-            File file = new File(getFilesDir(), "vision-" + getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode() + ".onnx");
-            if (!file.exists()) {
-                File part = new File(getFilesDir(), "vision.part");
-                try (InputStream in = getAssets().open("vision.onnx"); OutputStream out = new FileOutputStream(part)) {
-                    byte[] buffer = new byte[1 << 16];
-                    for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
-                }
-                File[] old = getFilesDir().listFiles((dir, name) -> name.endsWith(".onnx"));
-                if (old != null) for (File f : old) f.delete();
-                if (!part.renameTo(file)) throw new IllegalStateException("model copy failed");
-            }
-            model = OrtEnvironment.getEnvironment().createSession(file.getAbsolutePath(), new OrtSession.SessionOptions());
-        }
+        if (model == null) model = load("vision");
         byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
         Bitmap full = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
         int side = Math.min(full.getWidth(), full.getHeight());
@@ -166,6 +210,17 @@ public class MainActivity extends Activity {
             worker.execute(() -> {
                 try {
                     reply(id, describe(base64).toString());
+                } catch (Throwable e) {
+                    reply(id, "[]");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void cutout(final int id, final String base64) {
+            worker.execute(() -> {
+                try {
+                    reply(id, new JSONArray().put(removeBackground(base64)).toString());
                 } catch (Throwable e) {
                     reply(id, "[]");
                 }
