@@ -92,6 +92,7 @@ dialog{border:0;border-radius:18px;padding:20px;width:min(94vw,480px);max-height
 dialog::backdrop{background:rgba(0,0,0,.5)}
 .field{display:block;margin-top:12px;font-size:14px;color:var(--muted)}
 .field input,.field select{display:block;width:100%;margin-top:4px;min-height:44px;padding:8px 18px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font-size:17px}
+#backPreview{max-height:160px;width:auto;max-width:100%;aspect-ratio:auto;margin:8px auto}
 #preview{max-height:220px;margin:8px auto;width:auto;max-width:100%;aspect-ratio:auto}
 .stage{background:var(--parch);border-radius:18px;padding:24px;text-align:center}
 #vPhoto{max-width:100%;max-height:52vh;border-radius:11px;filter:drop-shadow(3px 5px 30px rgba(0,0,0,.22))}
@@ -116,8 +117,10 @@ dt{font-size:13px;color:var(--muted)}
 
 <dialog id="viewDlg">
   <div class="stage"><img id="vPhoto" alt=""></div>
+  <div class="chips" id="vViews" style="justify-content:center;margin-top:12px" hidden></div>
   <h2 id="vName"></h2><p id="vBrand"></p>
   <dl id="vInfo"></dl>
+  <button type="button" class="btn ghost" id="vFind" style="width:100%;margin-top:16px">Find store photos</button>
   <div class="end"><button class="btn ghost" id="vClose">Close</button><button class="btn" id="vEdit">Edit</button></div>
 </dialog>
 
@@ -127,9 +130,13 @@ dt{font-size:13px;color:var(--muted)}
   <p class="meta" id="scanNote" aria-live="polite"></p>
   <button type="button" class="btn link" id="bgBtn" hidden></button>
   <label class="field">Name<input id="fName" maxlength="60" placeholder="White T-shirt"></label>
+  <div class="field">Back photo
+    <img id="backPreview" class="photo" alt="Back of the item" hidden>
+    <div class="actions" style="margin-top:4px"><label class="btn ghost">Take back photo<input id="backCam" type="file" accept="image/*" capture="environment" hidden></label><label class="btn ghost">Choose<input id="backPick" type="file" accept="image/*" hidden></label><button type="button" class="btn link" id="backDrop" hidden>Remove</button></div>
+  </div>
   <label class="btn ghost" style="margin-top:12px;width:100%">Scan the tag for brand and size<input id="tag" type="file" accept="image/*" capture="environment" hidden></label>
   <label class="field">Brand<input id="fBrand" maxlength="40" placeholder="Not set"></label>
-  <label class="field">Size<select id="fSize"></select></label>
+  <input type="hidden" id="fSize"><div id="sizeBox"></div>
   <label class="field">Type<select id="fType"></select></label>
   <div class="field">Color<input type="hidden" id="fColor"><button type="button" id="colorBtn" aria-expanded="false"></button><div id="colorGrid" hidden></div></div>
   <div class="chips" id="guesses" hidden></div>
@@ -277,8 +284,39 @@ function autoName(){
   const brand=$("fBrand").value.trim(),color=$("fColor").value;
   $("fName").value=[brand,color==="Multi"?"Multicolor":color,type==="T-shirt"?type:type.toLowerCase()].filter(Boolean).join(" ").slice(0,60);
 }
+const range=(a,b,step=1)=>Array.from({length:Math.round((b-a)/step)+1},(_,i)=>a+i*step);
+function sizeSelect(label,id,options,value,change){
+  const l=el("label","field",label),sel=el("select");sel.id=id;
+  sel.append(new Option("Not set",""),...options.map(([v,t])=>new Option(t,v)));
+  if(value&&!options.some(o=>o[0]===value))sel.append(new Option(value,value));
+  sel.value=value;sel.onchange=()=>{touched.add("fSize");change()};l.append(sel);return l;
+}
+function renderSize(){
+  const cat=CATOF[$("fType").value],v=$("fSize").value,box=$("sizeBox");
+  if(cat==="Bottom"){
+    const w=(v.match(/W(\d+)/)||[])[1]||"",len=(v.match(/L(\d+)/)||[])[1]||"";
+    const set=()=>$("fSize").value=[$("sWaist").value&&"W"+$("sWaist").value,$("sLength").value&&"L"+$("sLength").value].filter(Boolean).join(" ");
+    box.replaceChildren(sizeSelect("Waist (inches)","sWaist",range(22,54).map(n=>[String(n),String(n)]),w,set),sizeSelect("Length (inches)","sLength",range(24,38).map(n=>[String(n),String(n)]),len,set));
+  }else{
+    const options=cat==="Shoes"?range(1,16,.5).map(n=>["US "+n,"US "+n]):Object.entries(SIZES).filter(([k])=>k);
+    box.replaceChildren(sizeSelect(cat==="Shoes"?"Shoe size (US)":"Size","sSize",options,v,()=>$("fSize").value=$("sSize").value));
+  }
+}
+/* Turns what a tag says into the kind of size this item uses. */
+function sizeFor(cat,text){
+  const t=String(text||"").toUpperCase();
+  const pair=t.match(/(?:^|\D)W?\s?(\d{2})\s?(?:[X\/×]\s?L?|\s?L)\s?(\d{2})(?!\d)/),shoe=t.match(/US\s?(\d{1,2}(?:\.5)?)/);
+  const waist=pair&&pair[1]>=22&&pair[1]<=54&&pair[2]>=24&&pair[2]<=38?"W"+pair[1]+" L"+pair[2]:"";
+  if(cat==="Bottom")return waist;
+  if(cat==="Shoes")return shoe?"US "+shoe[1]:"";
+  if(cat)return tagSize(t);
+  return waist||(shoe?"US "+shoe[1]:"")||tagSize(t);
+}
 function typeChosen(){
-  const t=$("fType").value;if(!t)return;
+  const t=$("fType").value;
+  const cat=CATOF[t],size=$("fSize").value;
+  if(size&&cat){const kind=/^W|^L\d/.test(size)?"Bottom":/^US/.test(size)?"Shoes":"letters";if(kind!==(cat==="Bottom"||cat==="Shoes"?cat:"letters"))$("fSize").value=""}
+  renderSize();if(!t)return;
   const d=defaults(t);for(const[id,v]of[["fStyle",d.style],["fSeason",d.season],["fMaterial",d.material]])if(v&&!touched.has(id))$(id).value=v;
   autoName();
 }
@@ -287,17 +325,15 @@ const FIELDS={name:"fName",brand:"fBrand",size:"fSize",material:"fMaterial",type
 Object.values(FIELDS).forEach(id=>$(id).addEventListener("input",()=>{touched.add(id);if(id==="fType")typeChosen();if(id==="fBrand")autoName()}));
 
 function showDialog(title,values,src,isEdit){
-  $("fSize").replaceChildren(...Object.entries(SIZES).map(([v,t])=>new Option(t,v)));
-  if(values.size&&!SIZES[values.size])$("fSize").append(new Option(values.size,values.size));
   $("itemTitle").textContent=title;$("preview").src=src;
   for(const k in FIELDS)$(FIELDS[k]).value=values[k]||(k==="material"?"Not set":"");
   $("delItem").hidden=!isEdit;$("delItem").textContent="Delete";$("saveItem").disabled=false;$("scanNote").textContent="";
-  touched=new Set();naming=!isEdit;$("bgBtn").hidden=true;$("bgBtn").disabled=false;openColors(false);paintColor();$("guesses").hidden=true;if(!$("itemDlg").open)$("itemDlg").showModal();
+  touched=new Set();naming=!isEdit;backPhoto=values.back||null;paintBack();renderSize();$("bgBtn").hidden=true;$("bgBtn").disabled=false;openColors(false);paintColor();$("guesses").hidden=true;if(!$("itemDlg").open)$("itemDlg").showModal();
 }
 function viewItem(it){
-  $("vPhoto").src=store.src(it);$("vPhoto").alt=it.name;$("vName").textContent=it.name;$("vBrand").textContent=it.brand||"";
+  $("vPhoto").alt=it.name;$("viewDlg").dataset.id=it.id;showViews(it,"Front");$("vFind").onclick=()=>findOnline(it);$("vFind").hidden=!window.AndroidScan;$("vName").textContent=it.name;$("vBrand").textContent=it.brand||"";
   const uses=outfits.filter(o=>o.items.includes(it.id)).length;
-  $("vInfo").replaceChildren(...[["Size",it.size||"Not set"],["Color",colorLine(it.color)],["Material",it.material||"Not set"],["Type",it.type||it.cat],["Style",it.style],["Weather",it.season],["Saved outfits",uses]].map(([k,v])=>{const d=el("div");d.append(el("dt",null,k),el("dd",null,v));return d}));
+  $("vInfo").replaceChildren(...[["Size",it.size||"Not set"],["Color",colorLine(it.color)],["Material",it.material||"Not set"],["Type",it.type||it.cat],["Style",it.style],["Weather",it.season],["Saved outfits",uses]].map(([k,v])=>{const d=el("div");const dd=el("dd");dd.append(v instanceof Node?v:String(v));d.append(el("dt",null,k),dd);return d}));
   $("vEdit").onclick=()=>{$("viewDlg").close();openItem(it)};
   $("viewDlg").showModal();
 }
@@ -311,14 +347,44 @@ $("tag").onchange=async e=>{
     const shot=await shrink(file,1600);
     const r=await sample.json("This is a photo of a clothing or shoe tag. Reply with JSON only: {\"brand\":string,\"size\":string,\"material\":one of "+MATERIALS.join("|")+"}. Use an empty string for anything you cannot read, or Not set for material. Use Blend if no fiber is over half. Do not guess.",{images:[shot.blob],modelTier:"default",tag:true});
     if(run!==scanRun)return;
-    const brand=String(r?.brand||"").slice(0,40),size=tagSize(r?.size);
-    if(brand)$("fBrand").value=brand;if(size)$("fSize").value=size;
+    const brand=String(r?.brand||"").slice(0,40),size=sizeFor(CATOF[$("fType").value],r?.size);
+    if(brand)$("fBrand").value=brand;if(size){$("fSize").value=size;renderSize()}
     const mat=MATERIALS.includes(r?.material)&&r.material!=="Not set"?r.material:"";if(mat){$("fMaterial").value=mat;touched.add("fMaterial")}
     if(brand)touched.add("fBrand");
     const got=[brand&&"brand",size&&"size",mat&&"material"].filter(Boolean);
     $("scanNote").textContent=got.length?"Read from the tag: "+got.join(", ")+". Check they're right.":"Couldn't read the tag. Try closer, in good light.";
   }catch(err){if(run===scanRun)$("scanNote").textContent="Couldn't read the tag. Type the brand and size."}
 };
+let backPhoto=null;
+const toData=b=>new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result);f.readAsDataURL(b)});
+function paintBack(){$("backPreview").hidden=$("backDrop").hidden=!backPhoto;if(backPhoto)$("backPreview").src=backPhoto;else $("backPreview").removeAttribute("src")}
+$("backDrop").onclick=()=>{backPhoto=null;paintBack()};
+for(const id of["backCam","backPick"])$(id).onchange=async e=>{
+  const file=e.target.files[0];e.target.value="";if(!file)return;
+  const run=scanRun;$("saveItem").disabled=true;$("scanNote").textContent="Adding the back photo…";
+  try{
+    const shot=await shrink(file),cut=await cutout(shot.blob),data=await toData(cut?cut.clear:shot.blob);
+    if(run!==scanRun)return;
+    backPhoto=data;paintBack();$("scanNote").textContent="Back photo added.";
+  }catch(err){if(run===scanRun)$("scanNote").textContent="That photo couldn't be read."}
+  if(run===scanRun)$("saveItem").disabled=false;
+};
+/* Store pictures: searched by words only, so your own photo is never sent anywhere. */
+function findOnline(it){
+  if(!window.AndroidScan?.findOnline)return;
+  AndroidScan.findOnline(it.id,[it.brand,it.color==="Multi"?"multicolor":it.color,it.type||it.cat].filter(Boolean).join(" "));
+}
+window.onStorePhoto=async(id,b64)=>{
+  const it=items.find(i=>i.id===id);if(!it)return;
+  it.storePhoto="data:image/jpeg;base64,"+b64;await store.put(it);
+  if($("viewDlg").open&&$("viewDlg").dataset.id===id)showViews(it,"Store");
+};
+function showViews(it,which){
+  const views={Front:store.src(it),...(it.back&&{Back:it.back}),...(it.storePhoto&&{Store:it.storePhoto})};
+  const now=views[which]?which:"Front";$("vPhoto").src=views[now];
+  $("vViews").hidden=Object.keys(views).length<2;
+  chips($("vViews"),Object.keys(views),now,v=>showViews(it,v));
+}
 function openItem(it){
   editing=it;blob=null;const run=++scanRun;
   showDialog("Edit item",{...it,type:it.type||OLDTYPE[it.cat]},store.src(it),true);
@@ -388,7 +454,7 @@ async function recognise(image,run){
     if(run!==scanRun)return;
     const allowed={type:Object.keys(CATOF),color:COLORS,style:STYLES,season:SEASONS,material:MATERIALS};
     for(const k in FIELDS){const v=r?.[k];if(!touched.has(FIELDS[k])&&typeof v==="string"&&v&&(k==="brand"||allowed[k]?.includes(v)))$(FIELDS[k]).value=v.slice(0,60)}
-    autoName();
+    typeChosen();
     const others=(r?.others||[]).filter(t=>CATOF[t]);
     if(r?.type&&others.length){
       $("guesses").hidden=false;
@@ -411,9 +477,11 @@ $("saveItem").onclick=async()=>{
   $("saveItem").disabled=true;$("scanNote").textContent="Saving…";scanRun++;
   try{
     if(blob)rec.cut=cleared!==null&&blob===cleared||!!editing;
+    if(backPhoto)rec.back=backPhoto;else delete rec.back;
     await store.put(rec,blob);
     const i=items.findIndex(x=>x.id===rec.id);i<0?items.unshift(rec):items[i]=rec;
-    render();editing?$("itemDlg").close():nextInQueue();
+    render();const added=!editing;editing?$("itemDlg").close():nextInQueue();
+    if(added&&navigator.onLine)findOnline(rec);
   }catch(e){$("saveItem").disabled=false;$("scanNote").textContent="Couldn't save. Check your connection and try again."}
 };
 $("delItem").onclick=async()=>{
@@ -515,7 +583,7 @@ const squash=t=>t.toLowerCase().replace(/[^a-z0-9]/g,"");
 function parseTag(text){
   const lines=text.split("\n").map(l=>l.trim()),flat=" "+text.replace(/\n/g," ")+" ";
   const brand=BRANDS.find(b=>lines.some(l=>squash(l)===squash(b)))||BRANDS.find(b=>b.length>3&&squash(flat).includes(squash(b)))||"";
-  const m=flat.match(/\bW\s?\d{2}\s?[\/x]?\s?L\s?\d{2}\b/i)||flat.match(/\b(?:US|UK|EU)\s?\d{1,2}(?:\.5)?\b/)||flat.match(/\b(?:XXS|XS|XXXL|XXL|XL|[2-5]XL)\b/)||flat.match(/size\s*:?\s*(S|M|L|\d{1,2}(?:\.5)?)\b/i);
+  const m=flat.match(/\b\d{2}\s?[x×]\s?\d{2}\b/i)||flat.match(/\bW\s?\d{2}\s?[\/x]?\s?L\s?\d{2}\b/i)||flat.match(/\b(?:US|UK|EU)\s?\d{1,2}(?:\.5)?\b/)||flat.match(/\b(?:XXS|XS|XXXL|XXL|XL|[2-5]XL)\b/)||flat.match(/size\s*:?\s*(S|M|L|\d{1,2}(?:\.5)?)\b/i);
   const size=m?(m[1]||m[0]):lines.find(l=>/^(S|M|L)$/.test(l))||"";
   const word=text.match(/\b(?:extra[ -]?small|x-?small|xx[ -]?large|extra[ -]?large|x-?large|small|medium|large)\b/i);
   return {brand,size:size?size.toUpperCase():word?word[0]:""};

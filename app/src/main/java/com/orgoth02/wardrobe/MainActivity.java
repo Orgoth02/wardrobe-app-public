@@ -1,6 +1,7 @@
 package com.orgoth02.wardrobe;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
@@ -17,6 +18,10 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewAssetLoader;
@@ -26,12 +31,15 @@ import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.FloatBuffer;
 import java.util.Collections;
 import java.util.concurrent.ExecutorService;
@@ -123,6 +131,84 @@ public class MainActivity extends Activity {
         }
         chooser.onReceiveValue(uris);
         chooser = null;
+    }
+
+    /**
+     * A separate browser for image results. It gets no bridge to the app and no file access.
+     * Holding a picture saves a copy to the item.
+     */
+    private void showStoreSearch(String itemId, String words) {
+        if (isFinishing()) return;
+        Dialog dialog = new Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        Button close = new Button(this);
+        close.setText("Back to my wardrobe");
+        close.setOnClickListener(v -> dialog.dismiss());
+        TextView help = new TextView(this);
+        help.setText("Store photos: press and hold the matching picture to save it.");
+        help.setPadding(32, 8, 32, 16);
+        WebView results = new WebView(this);
+        results.getSettings().setJavaScriptEnabled(true);
+        results.getSettings().setDomStorageEnabled(true);
+        results.getSettings().setAllowFileAccess(false);
+        results.getSettings().setAllowContentAccess(false);
+        results.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                return !"https".equals(r.getUrl().getScheme());
+            }
+        });
+        results.setOnLongClickListener(v -> {
+            WebView.HitTestResult hit = results.getHitTestResult();
+            int type = hit.getType();
+            if (type != WebView.HitTestResult.IMAGE_TYPE && type != WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) return false;
+            saveStorePhoto(itemId, hit.getExtra(), dialog);
+            return true;
+        });
+        column.addView(close);
+        column.addView(help);
+        column.addView(results, new LinearLayout.LayoutParams(-1, 0, 1f));
+        dialog.setContentView(column);
+        dialog.setOnDismissListener(d -> results.destroy());
+        dialog.show();
+        results.loadUrl("https://www.google.com/search?tbm=isch&q=" + Uri.encode(words));
+    }
+
+    private void saveStorePhoto(String itemId, String source, Dialog dialog) {
+        worker.execute(() -> {
+            try {
+                byte[] bytes;
+                if (source.startsWith("data:image/")) {
+                    bytes = Base64.decode(source.substring(source.indexOf(',') + 1), Base64.DEFAULT);
+                } else if (source.startsWith("https://")) {
+                    HttpURLConnection link = (HttpURLConnection) new URL(source).openConnection();
+                    link.setConnectTimeout(10000);
+                    link.setReadTimeout(10000);
+                    try (InputStream in = link.getInputStream()) {
+                        ByteArrayOutputStream all = new ByteArrayOutputStream();
+                        byte[] buffer = new byte[1 << 16];
+                        for (int n; (n = in.read(buffer)) > 0 && all.size() < 8_000_000; ) all.write(buffer, 0, n);
+                        bytes = all.toByteArray();
+                    }
+                } else {
+                    throw new IllegalArgumentException("not a picture link");
+                }
+                Bitmap picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                float k = Math.min(1f, 900f / Math.max(picture.getWidth(), picture.getHeight()));
+                Bitmap sized = Bitmap.createScaledBitmap(picture, Math.round(picture.getWidth() * k), Math.round(picture.getHeight() * k), true);
+                ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
+                sized.compress(Bitmap.CompressFormat.JPEG, 85, jpeg);
+                String encoded = Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP);
+                web.post(() -> {
+                    web.evaluateJavascript("window.onStorePhoto(" + JSONObject.quote(itemId) + ",'" + encoded + "')", null);
+                    dialog.dismiss();
+                    Toast.makeText(this, "Store photo saved", Toast.LENGTH_SHORT).show();
+                });
+            } catch (Exception e) {
+                web.post(() -> Toast.makeText(this, "Couldn't save that picture. Try another.", Toast.LENGTH_SHORT).show());
+            }
+        });
     }
 
     /** Copies a bundled model to storage once per app version and opens it. */
@@ -225,6 +311,11 @@ public class MainActivity extends Activity {
                     reply(id, "[]");
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void findOnline(final String itemId, final String words) {
+            runOnUiThread(() -> showStoreSearch(itemId, words));
         }
 
         @JavascriptInterface
