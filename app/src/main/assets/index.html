@@ -176,7 +176,7 @@ function guessMaterial(vector,type){
   if(list.length===1)return list[0];
   const table=Object.fromEntries(list.filter(m=>EMB.materials[m]).map(m=>[m,EMB.materials[m]]));
   const [name,sure]=rank(vector,table)[0]||["",0];
-  return sure>.75?name:"";
+  return sure>.75?name:list[0]; // unsure: the usual fabric for this item
 }
 const SIZES={"":"Not set",XS:"Extra small (XS)",S:"Small (S)",M:"Medium (M)",L:"Large (L)",XL:"Extra large (XL)",XXL:"XX large (XXL)"};
 const tagSize=t=>{const v=String(t||"").toUpperCase().replace(/[\s.-]/g,""),w={EXTRASMALL:"XS",XSMALL:"XS",SMALL:"S",MEDIUM:"M",LARGE:"L",EXTRALARGE:"XL",XLARGE:"XL",XXLARGE:"XXL","2XL":"XXL"}[v]||v;return w&&SIZES[w]?w:""};
@@ -347,7 +347,7 @@ function showDialog(title,values,src,isEdit){
   $("itemTitle").textContent=title;$("preview").src=src;
   for(const k in FIELDS)$(FIELDS[k]).value=values[k]||(k==="material"?"Not set":"");
   $("delItem").hidden=!isEdit;$("delItem").textContent="Delete";$("saveItem").disabled=false;$("scanNote").textContent="";
-  touched=new Set();naming=!isEdit;backPhoto=values.back||null;paintBack();renderSize();$("bgBtn").hidden=true;$("bgBtn").disabled=false;openColors(false);paintColor();$("guesses").hidden=true;if(!$("itemDlg").open)$("itemDlg").showModal();
+  touched=new Set();naming=!isEdit;backPhoto=values.back||null;paintBack();renderSize();$("bgBtn").hidden=true;$("bgBtn").disabled=false;openColors(false);paintColor();$("guesses").hidden=true;if(!$("itemDlg").open)$("itemDlg").showModal();$("itemDlg").scrollTop=0;
 }
 function viewItem(it){
   $("vPhoto").alt=it.name;$("viewDlg").dataset.id=it.id;showViews(it,"Front");$("vFind").onclick=()=>findOnline(it);$("vFind").hidden=!window.AndroidScan;$("vName").textContent=it.name;$("vAbout").textContent=it.details||"";$("vBrand").textContent=it.brand||"";
@@ -484,7 +484,7 @@ async function nextPiece(p){
   editing=null;userTypedName=false;original=p.onWhite;cleared=p.clear;blob=p.clear;const run=++scanRun;
   if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(blob);
   showDialog(queue.length?"From your fit ("+queue.length+" more after this)":"From your fit (last one)",{name:"",type:"",color:p.color,style:"Any",season:"Any"},previewUrl,false);
-  $("cancelItem").textContent="Skip";setPhoto(true);
+  $("cancelItem").textContent="Skip";setPhoto(true);$("bgBtn").hidden=true;
   await recognise(p.onWhite,run,PARTS[p.part]());
 }
 async function nextInQueue(){
