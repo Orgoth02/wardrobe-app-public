@@ -448,8 +448,8 @@ async function squareUp(png,check){
     return {clear,onWhite,color:colorOfPixels(rows)};
 }
 const only=(cat,test=()=>true)=>TYPES[cat].filter(test);
-const PARTS={top:()=>[...TYPES.Top,...TYPES.Outerwear],pants:()=>only("Bottom",t=>!/skirt/i.test(t)),skirt:()=>only("Bottom",t=>/skirt/i.test(t)),
-  dress:()=>TYPES.Dress,shoes:()=>TYPES.Shoes,hat:()=>["Baseball cap","Beanie","Sun hat"],sunglasses:()=>["Sunglasses"],bag:()=>["Backpack","Handbag","Tote bag"],scarf:()=>["Scarf"],belt:()=>["Belt"]};
+const PARTS={hat:()=>["Baseball cap","Beanie","Sun hat"],outer:()=>TYPES.Outerwear,top:()=>TYPES.Top,dress:()=>TYPES.Dress,
+  bottom:()=>TYPES.Bottom,shoes:()=>TYPES.Shoes,bag:()=>["Backpack","Handbag","Tote bag"]};
 let fit=null;
 $("fit").onchange=async e=>{
   const file=e.target.files[0];e.target.value="";if(!file)return;

@@ -28,6 +28,11 @@ jobs:
           pip install --quiet onnxruntime tokenizers==0.22.2 numpy
           python tools/model.py
           curl -fsSL -o app/src/main/assets/cutout.onnx https://github.com/danielgatis/rembg/releases/download/v0.0.0/silueta.onnx
+      - name: Prepare the fit pic models
+        run: |
+          pip install --quiet torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet transformers==4.49.0 timm==1.0.15 onnx==1.17.0 pillow
+          python tools/parts.py
       - run: gradle assembleDebug --no-daemon
       - name: Upload APK to Releases
         env:

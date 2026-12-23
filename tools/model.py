@@ -14,8 +14,6 @@ def get(name, dest):
 get("onnx/vision_model_q4.onnx", assets / "vision.onnx")
 get("onnx/text_model_q4.onnx", work / "text.onnx")
 get("tokenizer.json", work / "tokenizer.json")
-# Finds each garment in a photo of a person (SegFormer B2 clothes).
-urllib.request.urlretrieve("https://huggingface.co/Xenova/segformer_b2_clothes/resolve/main/onnx/model_quantized.onnx", assets / "parts.onnx")
 
 text = ort.InferenceSession(str(work / "text.onnx"))
 tok = Tokenizer.from_file(str(work / "tokenizer.json"))

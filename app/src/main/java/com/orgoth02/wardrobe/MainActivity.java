@@ -1,5 +1,9 @@
 package com.orgoth02.wardrobe;
 
+import java.util.Map;
+import java.util.List;
+import java.util.HashMap;
+import java.util.ArrayList;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
@@ -60,7 +64,7 @@ public class MainActivity extends Activity {
     private static final int SIZE = 224;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private static final int CUT = 320;
-    private OrtSession model, cutter, parser;
+    private OrtSession model, cutter;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -279,12 +283,28 @@ public class MainActivity extends Activity {
         return Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP);
     }
 
-    /** Splits a photo of someone wearing an outfit into one see-through PNG per piece. */
-    private JSONArray segment(String base64) throws Exception {
-        if (parser == null) parser = load("parts");
-        byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
-        Bitmap photo = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-        int w = photo.getWidth(), h = photo.getHeight(), in = 512;
+    /** One thing the detector found: what it is, how sure it is, and its box as fractions of the photo. */
+    private static final class Found {
+        final int kind; final float score, left, top, right, bottom;
+        Found(int kind, float score, float[] box) {
+            this.kind = kind; this.score = score;
+            left = Math.max(0, box[0] - box[2] / 2); top = Math.max(0, box[1] - box[3] / 2);
+            right = Math.min(1, box[0] + box[2] / 2); bottom = Math.min(1, box[1] + box[3] / 2);
+        }
+        float overlap(Found o) {
+            float x = Math.max(0, Math.min(right, o.right) - Math.max(left, o.left));
+            float y = Math.max(0, Math.min(bottom, o.bottom) - Math.max(top, o.top));
+            float both = x * y;
+            return both / ((right - left) * (bottom - top) + (o.right - o.left) * (o.bottom - o.top) - both + 1e-9f);
+        }
+    }
+
+    private static final String[] KINDS = {"bag", "bottom", "dress", "hat", "outer", "shoes", "top"};
+    private static final int SHOES = 5;
+
+    /** Finds the clothes in a photo: the surest one of each kind, and up to two shoes. */
+    private List<Found> detect(Bitmap photo) throws Exception {
+        int in = 640;
         int[] pixels = new int[in * in];
         Bitmap.createScaledBitmap(photo, in, in, true).getPixels(pixels, 0, in, 0, 0, in, in);
         float[] mean = {0.485f, 0.456f, 0.406f}, std = {0.229f, 0.224f, 0.225f};
@@ -292,47 +312,101 @@ public class MainActivity extends Activity {
         for (int c = 0; c < 3; c++)
             for (int p : pixels) input.put((((p >> (16 - 8 * c)) & 255) / 255f - mean[c]) / std[c]);
         input.rewind();
-        float[][][] logits;
-        try (OnnxTensor tensor = OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), input, new long[]{1, 3, in, in});
-             OrtSession.Result result = parser.run(Collections.singletonMap(parser.getInputNames().iterator().next(), tensor))) {
-            logits = ((float[][][][]) result.get(0).getValue())[0];
+        List<Found> all = new ArrayList<>();
+        try (OrtSession detector = load("detect");
+             OnnxTensor tensor = OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), input, new long[]{1, 3, in, in});
+             OrtSession.Result result = detector.run(Collections.singletonMap("pixel_values", tensor))) {
+            float[][] logits = ((float[][][]) result.get(0).getValue())[0];
+            float[][] boxes = ((float[][][]) result.get(1).getValue())[0];
+            for (int q = 0; q < logits.length; q++)
+                for (int k = 0; k < KINDS.length; k++) {
+                    float score = (float) (1 / (1 + Math.exp(-logits[q][k])));
+                    if (score > 0.4f) all.add(new Found(k, score, boxes[q]));
+                }
         }
-        int mh = logits[0].length, mw = logits[0][0].length;
-        int[][] label = new int[mh][mw];
-        for (int y = 0; y < mh; y++)
-            for (int x = 0; x < mw; x++)
-                for (int c = 1; c < logits.length; c++)
-                    if (logits[c][y][x] > logits[label[y][x]][y][x]) label[y][x] = c;
+        Collections.sort(all, (a, b) -> Float.compare(b.score, a.score));
+        List<Found> kept = new ArrayList<>();
+        int[] count = new int[KINDS.length];
+        for (Found f : all) {
+            if (count[f.kind] >= (f.kind == SHOES ? 2 : 1)) continue;
+            boolean same = false;
+            for (Found k : kept) if (f.overlap(k) > 0.7f) same = true;
+            if (same) continue;
+            count[f.kind]++;
+            kept.add(f);
+        }
+        return kept;
+    }
 
-        String[] names = {"top", "dress", "pants", "skirt", "shoes", "hat", "sunglasses", "bag", "scarf", "belt"};
-        int[][] classes = {{4}, {7}, {6}, {5}, {9, 10}, {1}, {3}, {16}, {17}, {8}};
-        float[] smallest = {0.02f, 0.02f, 0.02f, 0.02f, 0.004f, 0.003f, 0.001f, 0.006f, 0.004f, 0.002f};
-        JSONArray found = new JSONArray();
-        for (int k = 0; k < names.length; k++) {
-            int[] mask = new int[mw * mh];
-            int count = 0, x0 = mw, y0 = mh, x1 = -1, y1 = -1;
-            for (int y = 0; y < mh; y++)
-                for (int x = 0; x < mw; x++)
-                    for (int c : classes[k])
-                        if (label[y][x] == c) {
-                            mask[y * mw + x] = 0xFF000000;
-                            count++;
-                            x0 = Math.min(x0, x); x1 = Math.max(x1, x);
-                            y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-                        }
-            if (count < smallest[k] * mw * mh) continue;
-            int left = x0 * w / mw, top = y0 * h / mh;
-            int cw = Math.max(1, (x1 + 1) * w / mw - left), ch = Math.max(1, (y1 + 1) * h / mh - top);
-            Bitmap shape = Bitmap.createScaledBitmap(Bitmap.createBitmap(mask, mw, mh, Bitmap.Config.ARGB_8888), w, h, true);
-            int[] alpha = new int[cw * ch], colors = new int[cw * ch];
-            shape.getPixels(alpha, 0, cw, left, top, cw, ch);
-            photo.getPixels(colors, 0, cw, left, top, cw, ch);
-            for (int i = 0; i < colors.length; i++) colors[i] = (colors[i] & 0x00FFFFFF) | (alpha[i] & 0xFF000000);
+    /** Splits a photo of someone wearing an outfit into one see-through PNG per piece. */
+    private JSONArray segment(String base64) throws Exception {
+        byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+        Bitmap photo = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+        int w = photo.getWidth(), h = photo.getHeight();
+        JSONArray pieces = new JSONArray();
+        List<Found> found = detect(photo);
+        if (found.isEmpty()) return pieces;
+
+        OrtEnvironment env = OrtEnvironment.getEnvironment();
+        float scale = 1024f / Math.max(w, h);
+        int sw = Math.round(w * scale), sh = Math.round(h * scale);
+        int[] pixels = new int[sw * sh];
+        Bitmap.createScaledBitmap(photo, sw, sh, true).getPixels(pixels, 0, sw, 0, 0, sw, sh);
+        FloatBuffer image = FloatBuffer.allocate(3 * sw * sh);
+        for (int p : pixels) image.put((p >> 16) & 255).put((p >> 8) & 255).put(p & 255);
+        image.rewind();
+        boolean[][] masks = new boolean[KINDS.length][];
+        try (OrtSession encoder = load("mask_encoder");
+             OrtSession decoder = load("mask_decoder");
+             OnnxTensor tensor = OnnxTensor.createTensor(env, image, new long[]{sh, sw, 3});
+             OrtSession.Result encoded = encoder.run(Collections.singletonMap("input_image", tensor))) {
+            for (Found f : found) {
+                float[] corners = {f.left * sw, f.top * sh, f.right * sw, f.bottom * sh};
+                Map<String, OnnxTensor> inputs = new HashMap<>();
+                inputs.put("image_embeddings", (OnnxTensor) encoded.get(0));
+                inputs.put("point_coords", OnnxTensor.createTensor(env, FloatBuffer.wrap(corners), new long[]{1, 2, 2}));
+                inputs.put("point_labels", OnnxTensor.createTensor(env, FloatBuffer.wrap(new float[]{2, 3}), new long[]{1, 2}));
+                inputs.put("mask_input", OnnxTensor.createTensor(env, FloatBuffer.allocate(256 * 256), new long[]{1, 1, 256, 256}));
+                inputs.put("has_mask_input", OnnxTensor.createTensor(env, FloatBuffer.wrap(new float[]{0}), new long[]{1}));
+                inputs.put("orig_im_size", OnnxTensor.createTensor(env, FloatBuffer.wrap(new float[]{h, w}), new long[]{2}));
+                try (OrtSession.Result result = decoder.run(inputs)) {
+                    FloatBuffer logits = ((OnnxTensor) result.get(0)).getFloatBuffer();
+                    if (masks[f.kind] == null) masks[f.kind] = new boolean[w * h];
+                    // Only what lies in the detector's box (with a little room) belongs to this piece.
+                    int padX = w / 50, padY = h / 50;
+                    int x1 = Math.min(w, (int) (f.right * w) + padX), y1 = Math.min(h, (int) (f.bottom * h) + padY);
+                    for (int y = Math.max(0, (int) (f.top * h) - padY); y < y1; y++)
+                        for (int x = Math.max(0, (int) (f.left * w) - padX); x < x1; x++)
+                            if (logits.get(y * w + x) > 0) masks[f.kind][y * w + x] = true;
+                } finally {
+                    for (Map.Entry<String, OnnxTensor> e : inputs.entrySet())
+                        if (!e.getKey().equals("image_embeddings")) e.getValue().close();
+                }
+            }
+        }
+
+        // Head to toe.
+        for (int k : new int[]{3, 4, 6, 2, 1, 5, 0}) {
+            if (masks[k] == null) continue;
+            int x0 = w, y0 = h, x1 = -1, y1 = -1;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    if (masks[k][y * w + x]) {
+                        x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+                        y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+                    }
+            if (x1 < 0) continue;
+            int cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+            int[] colors = new int[cw * ch];
+            photo.getPixels(colors, 0, cw, x0, y0, cw, ch);
+            for (int y = 0; y < ch; y++)
+                for (int x = 0; x < cw; x++)
+                    if (!masks[k][(y + y0) * w + x + x0]) colors[y * cw + x] = 0;
             ByteArrayOutputStream png = new ByteArrayOutputStream();
             Bitmap.createBitmap(colors, cw, ch, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, png);
-            found.put(new JSONArray().put(names[k]).put(Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP)));
+            pieces.put(new JSONArray().put(KINDS[k]).put(Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP)));
         }
-        return found;
+        return pieces;
     }
 
     /** Turns a photo into the numbers that are compared with each clothing type. */

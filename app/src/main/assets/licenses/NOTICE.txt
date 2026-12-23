@@ -1,0 +1,9 @@
+Fit pic models bundled with this app
+
+fashion-object-detection by yainage90 (https://huggingface.co/yainage90/fashion-object-detection), MIT License.
+Base model: Conditional DETR ResNet-50 by Microsoft, Apache License 2.0.
+
+MobileSAM (https://github.com/ChaoningZhang/MobileSAM), Apache License 2.0 (see Apache-2.0.txt).
+ONNX files by Acly (https://huggingface.co/Acly/MobileSAM).
+
+Both are changed here: their weights are stored as 8-bit numbers to make the download smaller.
