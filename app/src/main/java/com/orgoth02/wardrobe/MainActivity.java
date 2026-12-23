@@ -13,6 +13,7 @@ import android.os.Bundle;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -76,7 +77,20 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-                return assets.shouldInterceptRequest(r.getUrl());
+                WebResourceResponse file = assets.shouldInterceptRequest(r.getUrl());
+                String path = r.getUrl().getPath();
+                if (file != null && path != null) {
+                    // Scripts loaded as modules are refused unless labelled correctly.
+                    if (path.endsWith(".js") || path.endsWith(".mjs")) file.setMimeType("text/javascript");
+                    if (path.endsWith(".wasm")) file.setMimeType("application/wasm");
+                }
+                return file;
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
+                recreate();  // out of memory: restart instead of closing
+                return true;
             }
 
             @Override
@@ -173,7 +187,7 @@ public class MainActivity extends Activity {
         dialog.setContentView(column);
         dialog.setOnDismissListener(d -> results.destroy());
         dialog.show();
-        results.loadUrl("https://www.google.com/search?tbm=isch&q=" + Uri.encode(words));
+        results.loadUrl("https://duckduckgo.com/?iax=images&ia=images&q=" + Uri.encode(words));
     }
 
     private void saveStorePhoto(String itemId, String source, Dialog dialog) {

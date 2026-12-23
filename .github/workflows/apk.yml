@@ -28,6 +28,15 @@ jobs:
           pip install --quiet onnxruntime tokenizers==0.22.2 numpy
           python tools/model.py
           curl -fsSL -o app/src/main/assets/cutout.onnx https://github.com/danielgatis/rembg/releases/download/v0.0.0/silueta.onnx
+      - name: Bundle the detailed scan library
+        run: |
+          mkdir -p /tmp/lib app/src/main/assets/vendor && cd /tmp/lib
+          npm pack @huggingface/transformers@3.8.1 --silent && tar xzf *.tgz
+          cp package/dist/transformers.min.js package/dist/*.wasm package/dist/ort-wasm*.mjs "$GITHUB_WORKSPACE/app/src/main/assets/vendor/"
+      - name: Test the detailed scan in a browser
+        run: |
+          pip install --quiet playwright pillow && playwright install --with-deps chromium >/dev/null
+          python tools/test_describe.py
       - run: gradle assembleDebug --no-daemon
       - name: Upload APK to Releases
         env:

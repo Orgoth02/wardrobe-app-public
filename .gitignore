@@ -5,3 +5,4 @@ local.properties
 app/src/main/assets/vision.onnx
 app/src/main/assets/embeddings.js
 app/src/main/assets/cutout.onnx
+app/src/main/assets/vendor/
