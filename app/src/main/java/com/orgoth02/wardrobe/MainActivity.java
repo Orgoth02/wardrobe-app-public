@@ -38,6 +38,7 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -83,6 +84,11 @@ public class MainActivity extends Activity {
                     // Scripts loaded as modules are refused unless labelled correctly.
                     if (path.endsWith(".js") || path.endsWith(".mjs")) file.setMimeType("text/javascript");
                     if (path.endsWith(".wasm")) file.setMimeType("application/wasm");
+                    if (path.endsWith(".onnx")) {
+                        try {  // the size lets the model load without doubling its memory use
+                            file.setResponseHeaders(Collections.singletonMap("Content-Length", String.valueOf(file.getData().available())));
+                        } catch (IOException ignored) { }
+                    }
                 }
                 return file;
             }

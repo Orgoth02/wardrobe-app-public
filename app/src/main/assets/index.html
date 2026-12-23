@@ -118,9 +118,9 @@ dt{font-size:13px;color:var(--muted)}
 <dialog id="smartDlg">
   <h2>Detailed scan</h2>
   <p class="meta" style="margin-top:8px">Looks at prints, logos and patterns and writes a fuller name. It runs on your phone: no account or key, and your photos stay here.</p>
-  <p class="meta" style="margin-top:8px">It needs a one-time download of about 330 MB, so use Wi-Fi. Each item can take a while to describe. You can keep using the app meanwhile.</p>
+  <p class="meta" style="margin-top:8px">Each item can take a while to describe. You can save it right away and the name will catch up.</p>
   <p class="meta" id="keyNote" aria-live="polite" style="margin-top:8px"></p>
-  <div class="end"><button type="button" class="btn link" id="detailOff">Turn off</button><button type="button" class="btn ghost" id="keyClose">Close</button><button type="button" class="btn" id="detailOn">Download and turn on</button></div>
+  <div class="end"><button type="button" class="btn link" id="detailOff">Turn off</button><button type="button" class="btn ghost" id="keyClose">Close</button><button type="button" class="btn" id="detailOn">Turn on</button></div>
 </dialog>
 
 <dialog id="viewDlg">
@@ -461,7 +461,7 @@ async function nextInQueue(){
     if(cut){cleared=cut.clear;forScan=cut.onWhite;setPhoto(true);if(!touched.has("fColor")){$("fColor").value=cut.color;paintColor()}}
   }
   await recognise(forScan,run);
-  if(run===scanRun&&store_("detail")==="on"){
+  if(run===scanRun&&window.AndroidScan&&detailOn()){
     pending={id:null,typedName:touched.has("fName")&&!extra.detailed};
     addDetail(run,forScan,pending);
   }
@@ -645,13 +645,14 @@ const phoneScan={json:async(prompt,o)=>{
 const store_=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){return null}};
 store_("geminiKey",null);
 /* If the phone ran out of memory last time, the app restarts: switch the feature off instead of crashing again. */
-let crashed=false;if(store_("detailBusy")){crashed=true;store_("detail",null);store_("detailBusy",null)}
+let crashed=false;if(store_("detailBusy")){crashed=true;store_("detail","off");store_("detailBusy",null)}
+window.caches?.delete("transformers-cache").catch(()=>{});  // copy downloaded by an earlier version
+const detailOn=()=>store_("detail")!=="off";
 let worker=null,jobId=0;const jobs={};
 function job(message){
   if(!worker){
     worker=new Worker("describe.js",{type:"module"});
     worker.onmessage=({data})=>{
-      if(data.type==="progress"){$("keyNote").textContent="Downloading… "+data.mb+" MB";return}
       const j=jobs[data.id];if(!j)return;delete jobs[data.id];if(!Object.keys(jobs).length)store_("detailBusy",null);
       data.type==="done"?j.ok(data.text):j.no(new Error(data.error));
     };
@@ -668,14 +669,14 @@ function titleFrom(caption,brand,color,type){
   const tail=motifs.length?" with "+(motifs.length>1?motifs.slice(0,-1).join(", ")+" and "+motifs.at(-1):motifs[0]):"";
   return (head+tail).slice(0,90);
 }
-function paintDetail(){const on=store_("detail")==="on";$("keyNote").textContent=on?"Detailed scan is on.":crashed?"Detailed scan was switched off because the app closed while it was running. Your phone may not have enough memory.":"Detailed scan is off.";$("detailOn").hidden=on;$("detailOff").hidden=!on}
+function paintDetail(){const on=detailOn();$("keyNote").textContent=on?"Detailed scan is on.":crashed?"Detailed scan was switched off because the app closed while it was running. Your phone may not have enough memory.":"Detailed scan is off.";$("detailOn").hidden=on;$("detailOff").hidden=!on}
 $("smart").onclick=()=>{if(!$("detailOn").disabled)paintDetail();$("smartDlg").showModal()};
 $("keyClose").onclick=()=>$("smartDlg").close();
-$("detailOff").onclick=()=>{store_("detail",null);worker?.terminate();worker=null;paintDetail()};
+$("detailOff").onclick=()=>{store_("detail","off");worker?.terminate();worker=null;paintDetail()};
 $("detailOn").onclick=async()=>{
-  $("detailOn").disabled=true;$("keyNote").textContent="Starting the download…";crashed=false;
-  try{await job({type:"load"});store_("detail","on");paintDetail()}
-  catch(e){$("keyNote").textContent="The download didn't finish. Check Wi-Fi and free space, then try again."}
+  $("detailOn").disabled=true;$("keyNote").textContent="Getting it ready…";crashed=false;
+  try{await job({type:"load"});store_("detail",null);paintDetail()}
+  catch(e){$("keyNote").textContent="It couldn't start on this phone. Close other apps and try again."}
   $("detailOn").disabled=false;
 };
 

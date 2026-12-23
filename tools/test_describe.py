@@ -18,24 +18,24 @@ server = http.server.ThreadingHTTPServer(("127.0.0.1", 8765), functools.partial(
 threading.Thread(target=server.serve_forever, daemon=True).start()
 
 with sync_playwright() as p:
-    page = p.chromium.launch().new_page()
+    context = p.chromium.launch().new_context()
+    context.route("https://**", lambda route: route.abort())  # prove it works with what is in the app
+    page = context.new_page()
     page.goto(f"http://127.0.0.1:8765/README.md")
     start = time.time()
     result = page.evaluate("""async () => {
       const w = new Worker('/app/src/main/assets/describe.js', {type: 'module'});
       const blob = await (await fetch('/build/shirt.png')).blob();
-      let mb = 0;
       return await new Promise((ok, no) => {
         w.onerror = e => no(new Error('worker: ' + e.message));
         w.onmessage = ({data}) => {
-          if (data.type === 'progress') mb = data.mb;
-          else if (data.type === 'failed') no(new Error(data.error));
-          else ok({mb, text: data.text});
+          if (data.type === 'failed') no(new Error(data.error));
+          else ok({text: data.text});
         };
         w.postMessage({type: 'describe', id: 1, blob});
       });
     }""")
     print("DESCRIPTION:", result["text"])
-    print("DOWNLOAD MB:", result["mb"], "SECONDS:", round(time.time() - start))
+    print("SECONDS:", round(time.time() - start))
     assert len(result["text"]) > 20
 server.shutdown()

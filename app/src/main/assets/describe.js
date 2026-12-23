@@ -1,8 +1,11 @@
 // Runs in a background worker: a small image-captioning model (Florence-2) entirely on the phone.
 import { env, Florence2ForConditionalGeneration, AutoProcessor, RawImage } from './vendor/transformers.min.js';
 
-env.allowLocalModels = false;
-env.useBrowserCache = true;
+// The model ships inside the app, so nothing is ever fetched from the internet.
+env.allowRemoteModels = false;
+env.allowLocalModels = true;
+env.localModelPath = new URL('./models/', import.meta.url).pathname;
+env.useBrowserCache = false;
 env.backends.onnx.wasm.wasmPaths = new URL('./vendor/', import.meta.url).href;
 env.backends.onnx.wasm.numThreads = 1;
 
@@ -11,16 +14,10 @@ const TASK = '<MORE_DETAILED_CAPTION>';
 let loading = null;
 
 function load() {
-  const files = {};
   loading ??= Promise.all([
     Florence2ForConditionalGeneration.from_pretrained(MODEL, {
       device: 'wasm',
-      dtype: { embed_tokens: 'q4', vision_encoder: 'q4', encoder_model: 'q4', decoder_model_merged: 'q4' },
-      progress_callback: p => {
-        if (p.status !== 'progress') return;
-        files[p.file] = [p.loaded, p.total];
-        postMessage({ type: 'progress', mb: Math.round(Object.values(files).reduce((n, f) => n + f[0], 0) / 1e6) });
-      }
+      dtype: { embed_tokens: 'q4', vision_encoder: 'q4', encoder_model: 'q4', decoder_model_merged: 'q4' }
     }),
     AutoProcessor.from_pretrained(MODEL)
   ]).catch(e => { loading = null; throw e; });
