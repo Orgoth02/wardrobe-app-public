@@ -1,5 +1,6 @@
 package com.orgoth02.wardrobe;
 
+import android.view.ViewGroup;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
@@ -154,7 +155,7 @@ public class MainActivity extends Activity {
         close.setText("Back to my wardrobe");
         close.setOnClickListener(v -> dialog.dismiss());
         TextView help = new TextView(this);
-        help.setText("Press and hold the matching picture to use it as your front or back photo.");
+        help.setText(itemId == null ? "Tap a picture to see where it is from." : "Press and hold the matching picture to use it as your front or back photo.");
         help.setPadding(32, 8, 32, 16);
         WebView results = new WebView(this);
         results.getSettings().setJavaScriptEnabled(true);
@@ -167,7 +168,7 @@ public class MainActivity extends Activity {
                 return !"https".equals(r.getUrl().getScheme());
             }
         });
-        results.setOnLongClickListener(v -> {
+        if (itemId != null) results.setOnLongClickListener(v -> {
             WebView.HitTestResult hit = results.getHitTestResult();
             int type = hit.getType();
             if (type != WebView.HitTestResult.IMAGE_TYPE && type != WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) return false;
@@ -180,7 +181,64 @@ public class MainActivity extends Activity {
         dialog.setContentView(column);
         dialog.setOnDismissListener(d -> results.destroy());
         dialog.show();
-        results.loadUrl("https://duckduckgo.com/?iax=images&ia=images&q=" + Uri.encode(words));
+        results.loadUrl(itemId == null ? shopAddress(words) : "https://duckduckgo.com/?iax=images&ia=images&q=" + Uri.encode(words));
+    }
+
+    private static final String SHOP_SEARCH = "https://www.bing.com/images/search?q=";
+
+    /** The search reads spaces as plus signs, and the words have to come first. */
+    private static String shopAddress(String words) {
+        return SHOP_SEARCH + Uri.encode(words, " ").replace(' ', '+') + "&safeSearch=strict";
+    }
+
+    /**
+     * Loads an image search out of sight and hands back the photo addresses on it.
+     * The hidden page gets no bridge to the app and no file access.
+     */
+    private void collectPhotos(String words, java.util.function.Consumer<String> done) {
+        String script;
+        try (InputStream in = getAssets().open("shop.js")) {
+            ByteArrayOutputStream all = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            for (int n; (n = in.read(buffer)) > 0; ) all.write(buffer, 0, n);
+            script = all.toString("UTF-8");
+        } catch (Exception e) {
+            done.accept("[]");
+            return;
+        }
+        if (isFinishing()) return;
+        WebView page = new WebView(this);
+        page.getSettings().setJavaScriptEnabled(true);
+        page.getSettings().setDomStorageEnabled(true);
+        page.getSettings().setAllowFileAccess(false);
+        page.getSettings().setAllowContentAccess(false);
+        page.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                return !"https".equals(r.getUrl().getScheme());
+            }
+        });
+        addContentView(page, new ViewGroup.LayoutParams(1080, 2400));
+        page.setTranslationX(100000);
+        page.loadUrl(shopAddress(words));
+        final int[] tries = {0};
+        page.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                page.evaluateJavascript(script, found -> {
+                    boolean some = found != null && found.startsWith("[");
+                    // Six is a full row; after a few seconds take whatever there is.
+                    boolean enough = some && found.split("https:").length > 6;
+                    if (!enough && ++tries[0] < 16) {
+                        page.postDelayed(this, 700);
+                        return;
+                    }
+                    ((ViewGroup) page.getParent()).removeView(page);
+                    page.destroy();
+                    done.accept(some ? found : "[]");
+                });
+            }
+        }, 1200);
     }
 
     private void saveStorePhoto(String itemId, String source, Dialog dialog) {
@@ -331,6 +389,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void findOnline(final String itemId, final String words) {
             runOnUiThread(() -> showStoreSearch(itemId, words));
+        }
+
+        @JavascriptInterface
+        public void shopPhotos(final int id, final String words) {
+            runOnUiThread(() -> collectPhotos(words, json -> reply(id, json)));
+        }
+
+        @JavascriptInterface
+        public void browse(final String words) {
+            runOnUiThread(() -> showStoreSearch(null, words));
         }
 
         @JavascriptInterface

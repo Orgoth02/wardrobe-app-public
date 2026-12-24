@@ -93,6 +93,20 @@ button:active,.btn:active{transform:scale(.95)}
   <div class="wrap"><div class="grid" id="fits"></div></div>
 </section>
 
+<style>
+.thumbs{display:flex;gap:8px;overflow-x:auto;margin:12px 0;min-height:24px}
+.thumbs button{flex:none}
+.thumbs img{width:112px;height:112px;object-fit:cover;border-radius:11px;background:#fff;display:block}
+</style>
+<section id="v-shop" hidden>
+  <div class="hero"><h1>What to buy.</h1><p>Pieces that would go with what you own.</p><button class="btn" id="shopGo">Find suggestions</button></div>
+  <div class="wrap">
+    <div class="meta">Shop for</div><div class="chips" id="shopFor"></div>
+    <p class="note" id="shopNote" aria-live="polite">Photos come from a Bing image search, so this needs internet. Some may be ads.</p>
+    <div class="list" id="shop"></div>
+  </div>
+</section>
+
 <section id="v-ideas" hidden>
   <div class="band"><h1>What to wear.</h1><p>New combinations from your own clothes.</p></div>
   <div class="wrap">
@@ -135,6 +149,7 @@ dt{font-size:13px;color:var(--muted)}
   <button data-tab="outfits">Outfits</button>
   <button data-tab="fits">Fit pics</button>
   <button data-tab="ideas">Ideas</button>
+  <button data-tab="shop">Shop</button>
 </nav>
 
 <dialog id="fitDlg">
@@ -803,9 +818,75 @@ function describeFound(found,brand){
   return all.length?"Spotted: "+all.join(", ")+".":"";
 }
 
+/* ---------- what to buy ---------- */
+/* Versatile pieces: type, colors in order of usefulness, and the kind of dressing they suit. */
+const STAPLES=[
+  ["Sneakers",["White","Black"],"Everyday"],["Ankle boots",["Brown","Black"],"Everyday"],["Loafers",["Brown","Black"],"Dressy"],["Dress shoes",["Black","Brown"],"Dressy"],["Running shoes",["Black","White"],"Active"],
+  ["Jeans",["Denim","Black"],"Everyday"],["Chinos",["Tan","Navy","Olive"],"Everyday"],["Dress pants",["Charcoal","Black"],"Dressy"],["Shorts",["Tan","Navy"],"Everyday"],["Sweatpants",["Gray","Black"],"Active"],
+  ["T-shirt",["White","Black","Navy"],"Everyday"],["Button-up shirt",["Light blue","White"],"Dressy"],["Polo shirt",["Navy","White"],"Dressy"],["Sweater",["Cream","Gray","Navy"],"Everyday"],["Hoodie",["Gray","Black"],"Active"],
+  ["Denim jacket",["Denim","Black"],"Everyday"],["Bomber jacket",["Olive","Black"],"Everyday"],["Blazer",["Navy","Charcoal"],"Dressy"],["Wool coat",["Camel","Charcoal"],"Dressy"],["Puffer jacket",["Black","Navy"],"Everyday"],
+  ["Belt",["Brown","Black"],"Dressy"],["Watch",["Silver","Black"],"Dressy"],["Baseball cap",["Black","Navy"],"Active"],["Backpack",["Black","Olive"],"Everyday"],
+  ["Midi skirt",["Black","Denim"],"Everyday"],["Casual dress",["Black","Navy"],"Everyday"]];
+const PAIRS={Top:["Bottom"],Bottom:["Top"],Dress:["Shoes","Outerwear"],Shoes:["Top","Bottom","Dress"],Outerwear:["Top","Bottom","Dress"],Accessory:["Top","Bottom","Dress"]};
+const WORDS={Top:"tops",Bottom:"pants or other bottoms",Shoes:"shoes",Outerwear:"jackets or coats"};
+const goesWith=(a,b)=>NEUTRAL.includes(a)||NEUTRAL.includes(b)||a===b;
+function shopIdeas(owned,who){
+  if(!owned.length)return[];
+  const count=c=>owned.filter(i=>i.cat===c).length;
+  const lean=k=>owned.filter(i=>family(i.style)===k).length/owned.length;
+  const skirts=who!=="Men's"&&(who==="Women's"||owned.some(i=>i.cat==="Dress"||/skirt/i.test(i.type||"")));
+  const ranked=STAPLES.map(([type,colors,kind])=>{
+    const cat=CATOF[type];
+    if(!cat||(!skirts&&/skirt|dress$/i.test(type)&&type!=="Casual dress")||(!skirts&&type==="Casual dress"))return null;
+    const same=owned.filter(i=>i.type===type),color=colors.find(c=>!same.some(i=>i.color===c));
+    if(!color)return null;
+    const partners=owned.filter(i=>PAIRS[cat].includes(i.cat)&&goesWith(color,i.color));
+    const missing=cat!=="Dress"&&cat!=="Accessory"&&!count(cat);
+    const score=Math.min(partners.length,8)+(missing?9:0)+4*lean(kind)-3*same.length-.6*count(cat)-(cat==="Accessory"?3:0)+(who==="Women's"&&/skirt|dress$/i.test(type)?3:0);
+    return {type,color,cat,score,partners,missing};
+  }).filter(x=>x&&(x.partners.length||x.missing)).sort((a,b)=>b.score-a.score);
+  const per={},out=[];
+  for(const x of ranked){if((per[x.cat]=(per[x.cat]||0)+1)>2)continue;out.push(x);if(out.length===6)break}
+  return out.map(x=>{
+    const names=x.partners.slice(0,3).map(i=>i.name),list=names.length>1?names.slice(0,-1).join(", ")+" and "+names.at(-1):names[0];
+    const more=x.partners.length-names.length;
+    const kind=x.type==="T-shirt"?x.type:x.type.toLowerCase(),color=kind.toLowerCase().startsWith(x.color.toLowerCase())?"":x.color; // not "denim denim jacket"
+    return {title:color?color+" "+kind:x.type,
+      why:(x.missing?"You don't have any "+WORDS[x.cat]+" yet. ":"")+(list?"Goes with your "+list+(more>0?" and "+more+" more":"")+".":""),
+      query:[who==="Anyone"?"":who.toLowerCase(),color.toLowerCase(),x.type.toLowerCase()].filter(Boolean).join(" ")};
+  });
+}
+let shopFor="Anyone",shopRun=0;
+try{shopFor=localStorage.getItem("shopFor")||"Anyone"}catch(e){}
+function paintShopFor(){chips($("shopFor"),["Anyone","Men's","Women's"],shopFor,v=>{shopFor=v;try{localStorage.setItem("shopFor",v)}catch(e){}paintShopFor();if($("shop").children.length)showShop()})}
+const browse=q=>window.AndroidScan?.browse?AndroidScan.browse(q):window.open("https://www.bing.com/images/search?q="+encodeURIComponent(q).replace(/%20/g,"+")+"&safeSearch=strict","_blank","noopener");
+async function showShop(){
+  const run=++shopRun;
+  if(!ready){$("shopNote").textContent="Still loading. Try again in a moment.";return}
+  const ideas=shopIdeas(items,shopFor);
+  $("shopNote").textContent=ideas.length?"Photos come from a Bing image search. Some may be ads.":items.length?"Your closet already covers the basics.":"Add a few clothes to your closet first.";
+  const cards=ideas.map(idea=>{
+    const card=el("div","outfit"),strip=el("div","thumbs"),more=el("button","btn ghost","See more");
+    strip.append(el("span","meta","Loading photos…"));more.onclick=()=>browse(idea.query);
+    card.append(el("h2",null,idea.title),el("div","meta",idea.why),strip,more);
+    return {card,strip,idea};
+  });
+  $("shop").replaceChildren(...cards.map(c=>c.card));
+  for(const{strip,idea}of cards){
+    const found=window.AndroidScan?.shopPhotos?await native("shopPhotos",idea.query):[];
+    if(run!==shopRun)return;
+    strip.replaceChildren(...found.slice(0,6).map(src=>{
+      const b=el("button"),img=el("img");img.src=src;img.alt=idea.title;img.referrerPolicy="no-referrer";img.onerror=()=>b.remove();
+      b.append(img);b.onclick=()=>browse(idea.query);return b;
+    }));
+    if(!found.length)strip.append(el("span","meta","No photos came through. Tap See more."));
+  }
+}
+$("shopGo").onclick=showShop;paintShopFor();
+
 /* ---------- tabs and start ---------- */
 let tab="closet";
-function go(t){tab=t;for(const s of["closet","outfits","fits","ideas"])$("v-"+s).hidden=s!==t;document.querySelectorAll("nav button").forEach(b=>b.dataset.tab===t?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"));scrollTo(0,0)}
+function go(t){tab=t;for(const s of["closet","outfits","fits","ideas","shop"])$("v-"+s).hidden=s!==t;document.querySelectorAll("nav button").forEach(b=>b.dataset.tab===t?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"));scrollTo(0,0)}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>go(b.dataset.tab));
 window.claude?.hot?.snapshot(()=>({tab}));
 window.claude?.hot?.ready?.(d=>d?.tab&&go(d.tab));
