@@ -773,7 +773,7 @@ function parseMaterial(text){
 const native=(method,data)=>new Promise(ok=>{const id=++scanId;scans[id]=ok;setTimeout(()=>{if(scans[id]){delete scans[id];ok([])}},30000);AndroidScan[method](id,data)});
 const phoneScan={json:async(prompt,o)=>{
   const data=await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result.split(",")[1]);f.readAsDataURL(o.images[0])});
-  const text=(await native("readTag",data)).join("\n");
+  const text=(await native(o.tag?"readTag":"readPrint",data)).join("\n");
   if(o.tag)return {...parseTag(text),material:parseMaterial(text)};
   const out={brand:parseTag(text).brand},vector=await native("scan",data);
   if(vector.length&&window.EMB){

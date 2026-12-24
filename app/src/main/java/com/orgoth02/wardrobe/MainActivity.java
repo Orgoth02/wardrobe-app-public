@@ -415,6 +415,20 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** The words printed on an item. Tags are read once, by readTag, so no line of them is dropped. */
+        @JavascriptInterface
+        public void readPrint(final int id, final String base64) {
+            worker.execute(() -> {
+                try {
+                    byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+                    String text = PrintReader.read(BitmapFactory.decodeByteArray(bytes, 0, bytes.length));
+                    reply(id, new JSONArray().put(text).toString());
+                } catch (Exception e) {
+                    reply(id, "[]");
+                }
+            });
+        }
+
         private void reply(int id, String json) {
             web.post(() -> web.evaluateJavascript("window.onScan(" + id + "," + json + ")", null));
         }
