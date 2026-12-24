@@ -404,12 +404,33 @@ function paintColor(){
 function openColors(open){$("colorGrid").hidden=!open;$("colorBtn").setAttribute("aria-expanded",open)}
 $("colorBtn").onclick=()=>openColors($("colorGrid").hidden);
 let naming=false;
+/* Words printed on the item itself, tidied for use in its name. */
+function printedWords(text,brand){
+  const skip=new Set([...brand.split(/\s+/),brand].map(squash).filter(Boolean));
+  if(/ralph lauren/i.test(brand))["polo","by","ralph","lauren"].forEach(w=>skip.add(w));
+  const words=[];
+  for(const line of String(text||"").split("\n")){
+    if(/%|made in|machine wash/i.test(line)||(brand&&squash(line)===squash(brand)))continue;
+    for(const raw of line.split(/\s+/)){
+      const w=raw.replace(/[^\p{L}\p{N}&'’!?.+-]/gu,"").replace(/^[.'’+-]+|[.'’+-]+$/g,""),letters=w.replace(/[^\p{L}]/gu,"");
+      if(!w||skip.has(squash(w))||/^(XXS|XS|S|M|L|XL|XXL|XXXL)$/i.test(w))continue;
+      if(w.length<2&&!/^[&ia0-9]$/i.test(w))continue;
+      if(letters.length>3&&!/[aeiouyà-ÿ]/i.test(letters))continue;
+      words.push(w);
+    }
+  }
+  const solid=words.join("").replace(/[^\p{L}\p{N}]/gu,"");
+  if(solid.length<3&&!/^\d\d$/.test(solid))return""; // too little to be more than a misread
+  let out="";for(const w of words){if((out+" "+w).trim().length>40)break;out=(out+" "+w).trim()}
+  return out===out.toUpperCase()||out===out.toLowerCase()?out.toLowerCase().replace(/(^|[\s-])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase()):out;
+}
 function autoName(){
   const type=$("fType").value;
-  if(naming&&extra.found&&!userTypedName){if(type)$("fName").value=titleFrom(extra.found,$("fBrand").value.trim(),$("fColor").value,type);return}
+  if(naming&&extra.found&&!userTypedName){if(type){const brand=$("fBrand").value.trim();$("fName").value=titleFrom(extra.found,brand,$("fColor").value,type,printedWords(extra.text,brand))}return}
   if(!naming||touched.has("fName")||!type)return;
   const brand=$("fBrand").value.trim(),color=$("fColor").value;
-  $("fName").value=[brand,color==="Multi"?"Multicolor":color,type==="T-shirt"?type:type.toLowerCase()].filter(Boolean).join(" ").slice(0,60);
+  const words=printedWords(extra.text,brand);
+  $("fName").value=[brand,color==="Multi"?"Multicolor":color,type==="T-shirt"?type:type.toLowerCase(),words&&'"'+words+'"'].filter(Boolean).join(" ").slice(0,90);
 }
 const range=(a,b,step=1)=>Array.from({length:Math.round((b-a)/step)+1},(_,i)=>a+i*step);
 function sizeSelect(label,id,options,value,change){
@@ -590,6 +611,7 @@ async function recognise(image,run){
     const allowed={type:Object.keys(CATOF),color:COLORS,style:STYLES,season:SEASONS,material:MATERIALS};
     for(const k in FIELDS){const v=r?.[k];if(!touched.has(FIELDS[k])&&typeof v==="string"&&v&&(k==="brand"||allowed[k]?.includes(v)))$(FIELDS[k]).value=v.slice(0,60)}
     if(r?.found)extra.found=r.found;
+    if(r?.text)extra.text=r.text;
     typeChosen();
     const others=(r?.others||[]).filter(t=>CATOF[t]);
     if(r?.type&&others.length){
@@ -747,6 +769,7 @@ const phoneScan={json:async(prompt,o)=>{
   }
   const printed=text.toUpperCase().match(/\b(XXL|XL|XS)\b/);if(printed)out.size=printed[1];
   if(vector.length&&window.EMB?.motifs)out.found=findMotifs(vector,EMB.motifs);
+  out.text=text;
   if(!out.type&&!out.brand)throw 0;
   return out;
 }};
@@ -768,9 +791,9 @@ function pick(found,brand){
   }
   return {pony:pony?(pony[0]==="big pony logo"?"Big Pony":"small pony logo"):"",prints};
 }
-function titleFrom(found,brand,color,type){
-  const {pony,prints}=pick(found,brand),kind=type==="T-shirt"?type:type.toLowerCase();
-  const head=[color==="Multi"?"Multicolor":color,brand,pony==="Big Pony"?pony:"",kind].filter(Boolean).join(" ");
+function titleFrom(found,brand,color,type,words){
+  const picked=pick(found,brand),{pony}=picked,prints=picked.prints.filter(p=>!words||p!=="large lettering"),kind=type==="T-shirt"?type:type.toLowerCase();
+  const head=[color==="Multi"?"Multicolor":color,brand,pony==="Big Pony"?pony:"",kind,words&&'"'+words+'"'].filter(Boolean).join(" ");
   const extras=[...(pony==="small pony logo"?[pony]:[]),...prints];
   const tail=extras.length?" with "+(extras.length>1?extras.slice(0,-1).join(", ")+" and "+extras.at(-1):extras[0]):"";
   return (head+tail).slice(0,90);
