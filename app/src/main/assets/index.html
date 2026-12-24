@@ -55,7 +55,6 @@ button:active,.btn:active{transform:scale(.95)}
       <label class="btn ghost">Choose photos<input id="pick" type="file" accept="image/*" multiple hidden></label>
     </div>
   </div>
-  <label class="btn link" style="display:flex;width:max-content;margin:8px auto 0">Add from a fit pic<input id="fit" type="file" accept="image/*" hidden></label>
   <p class="note" id="storeNote">Loading your closet…</p>
   <div class="wrap"><div class="chips" id="catChips"></div><div class="grid" id="closet"></div></div>
 </section>
@@ -71,6 +70,27 @@ button:active,.btn:active{transform:scale(.95)}
 <section id="v-outfits" hidden>
   <div class="hero"><h1>Saved outfits.</h1><p>Looks you want to wear again.</p><button class="btn" id="newOutfit">Make an outfit</button></div>
   <div class="wrap"><div class="list" id="outfits"></div></div>
+</section>
+
+<style>
+.shot{position:relative;display:inline-block;max-width:100%;line-height:0;margin-top:12px}
+.shot img{max-width:100%;max-height:56vh;border-radius:11px}
+.pin{position:absolute;width:32px;height:32px;margin:-16px 0 0 -16px;border-radius:50%;background:#0071e3;color:#fff;border:2px solid #fff;font-size:14px;font-weight:600;line-height:28px;box-shadow:0 1px 6px rgba(0,0,0,.45)}
+.piece{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:8px 0}
+.piece button:first-child{display:flex;align-items:center;gap:10px;flex:1;min-width:0;text-align:left;color:var(--ink)}
+.piece .photo{width:52px;flex:none;margin:0}
+.piece b{flex:none;width:18px;text-align:center}
+.look{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:8px;display:block}
+</style>
+<section id="v-fits" hidden>
+  <div class="hero"><h1>Fit pics.</h1><p>Your looks, with every piece linked.</p>
+    <div class="actions">
+      <label class="btn">Take fit pic<input id="fitCam" type="file" accept="image/*" capture="environment" hidden></label>
+      <label class="btn ghost">Choose photos<input id="fitPick" type="file" accept="image/*" multiple hidden></label>
+    </div>
+  </div>
+  <p class="note" id="fitNote"></p>
+  <div class="wrap"><div class="grid" id="fits"></div></div>
 </section>
 
 <section id="v-ideas" hidden>
@@ -113,8 +133,25 @@ dt{font-size:13px;color:var(--muted)}
 <nav>
   <button data-tab="closet" aria-current="page">Closet</button>
   <button data-tab="outfits">Outfits</button>
+  <button data-tab="fits">Fit pics</button>
   <button data-tab="ideas">Ideas</button>
 </nav>
+
+<dialog id="fitDlg">
+  <label class="field" style="margin-top:0">Name<input id="pName" maxlength="60"></label>
+  <div style="text-align:center"><div class="shot" id="shot"><img id="pPhoto" alt="Fit pic"></div></div>
+  <p class="meta" style="text-align:center;margin:8px 0">Tap a piece in the photo to link it to your closet.</p>
+  <div id="pieces"></div>
+  <button type="button" class="btn ghost" id="pAdd" style="width:100%;margin-top:8px">Link a piece</button>
+  <div class="end"><button class="btn link" id="pDelete">Delete</button><button class="btn" id="pDone">Done</button></div>
+</dialog>
+
+<dialog id="pickDlg">
+  <h2>Which piece is it?</h2>
+  <p class="meta" id="pickNote" style="margin:8px 0"></p>
+  <div class="grid" id="pickGrid"></div>
+  <div class="end"><button class="btn ghost" id="pickCancel">Cancel</button></div>
+</dialog>
 
 <dialog id="viewDlg">
   <div class="stage"><img id="vPhoto" alt=""></div>
@@ -191,7 +228,7 @@ const colorLine=color=>{const w=el("span","swatch");w.append(dot(color),document
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
-let items=[], outfits=[], store=null, sample=null, ready=false;
+let items=[], outfits=[], fitPics=[], store=null, sample=null, ready=false;
 let filter="All", wantStyle="Any", wantSeason="Any";
 
 /* ---------- storage: private account storage, or this browser only ---------- */
@@ -251,7 +288,79 @@ function renderIdeaChips(){
   chips($("styleChips"),STYLES,wantStyle,v=>{wantStyle=v;renderIdeaChips()});
   chips($("seasonChips"),SEASONS,wantSeason,v=>{wantSeason=v;renderIdeaChips()});
 }
-const render=()=>{renderCloset();renderOutfits()};
+const render=()=>{renderCloset();renderOutfits();renderFits()};
+
+/* ---------- fit pics ---------- */
+let fitOpen=null;
+const linked=f=>(f.tags||[]).map(t=>({...t,it:items.find(i=>i.id===t.item)})).filter(t=>t.it);
+function renderFits(){
+  const cards=fitPics.map(f=>{
+    const b=el("button","card"),img=el("img","look"),n=linked(f).length;
+    img.src=store.src(f);img.alt=f.name;
+    b.append(img,el("div","name",f.name),el("div","meta",n===1?"1 piece linked":n+" pieces linked"));
+    b.onclick=()=>openFit(f);return b;
+  });
+  $("fits").replaceChildren(...(cards.length?cards:[el("p","empty","No fit pics yet.")]));
+  $("fits").style.display=cards.length?"":"block";
+  if(fitOpen)paintFit();
+}
+function openFit(f){
+  fitOpen=f;$("pName").value=f.name;$("pPhoto").src=store.src(f);$("pDelete").textContent="Delete";
+  paintFit();$("fitDlg").showModal();$("fitDlg").scrollTop=0;
+}
+function paintFit(){
+  const list=linked(fitOpen);
+  $("shot").querySelectorAll(".pin").forEach(p=>p.remove());
+  list.forEach((t,i)=>{
+    if(t.x==null)return;
+    const pin=el("button","pin",i+1);pin.style.left=t.x*100+"%";pin.style.top=t.y*100+"%";pin.setAttribute("aria-label",t.it.name);
+    pin.onclick=e=>{e.stopPropagation();viewItem(t.it)};$("shot").append(pin);
+  });
+  $("pieces").replaceChildren(...list.map((t,i)=>{
+    const row=el("div","piece"),open=el("button"),text=el("div"),drop=el("button","btn link","Remove");
+    text.append(el("div","name",t.it.name),el("div","meta",[t.it.type||t.it.cat,t.it.brand,t.it.size].filter(Boolean).join(" · ")));
+    open.type=drop.type="button";open.append(el("b",null,i+1),photo(t.it),text);open.onclick=()=>viewItem(t.it);
+    drop.onclick=()=>saveFit({tags:fitOpen.tags.filter(x=>x.item!==t.item)});
+    row.append(open,drop);return row;
+  }));
+}
+async function saveFit(change){
+  const old=fitOpen,rec={...old,...change};
+  try{await store.put(rec);fitPics[fitPics.indexOf(old)]=rec;if(fitOpen===old)fitOpen=rec;renderFits()}
+  catch(e){$("fitNote").textContent="Couldn't save that change."}
+}
+/* Choose a closet item; spot is where on the photo it was tapped, if it was. */
+function pickPiece(spot){
+  const free=items.filter(i=>!(fitOpen.tags||[]).some(t=>t.item===i.id));
+  $("pickNote").textContent=free.length?"":items.length?"Everything in your closet is already linked to this fit.":"Your closet is empty. Add your clothes in the Closet tab first.";
+  $("pickGrid").replaceChildren(...free.map(it=>itemCard(it,()=>{$("pickDlg").close();saveFit({tags:[...(fitOpen.tags||[]),{item:it.id,...spot}]})})));
+  $("pickDlg").showModal();$("pickDlg").scrollTop=0;
+}
+$("pPhoto").onclick=e=>{const r=$("pPhoto").getBoundingClientRect();pickPiece({x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height})};
+$("pAdd").onclick=()=>pickPiece({});
+$("pickCancel").onclick=()=>$("pickDlg").close();
+$("pName").onchange=()=>saveFit({name:$("pName").value.trim()||fitOpen.name});
+$("pDone").onclick=()=>$("fitDlg").close();
+$("fitDlg").addEventListener("close",()=>fitOpen=null);
+$("pDelete").onclick=async()=>{
+  const b=$("pDelete");if(b.textContent!=="Tap again to delete"){b.textContent="Tap again to delete";return}
+  try{await store.remove(fitOpen);fitPics=fitPics.filter(x=>x.id!==fitOpen.id);$("fitDlg").close();renderFits()}
+  catch(e){b.textContent="Couldn't delete"}
+};
+async function addFits(e){
+  const files=[...e.target.files];e.target.value="";if(!files.length)return;
+  if(!ready){$("fitNote").textContent="Still loading. Try again in a moment.";return}
+  $("fitNote").textContent="";let last=null;
+  for(const file of files){
+    try{
+      const shot=await shrink(file,1200);
+      const rec={id:uid(),kind:"fit",name:"Fit, "+new Date().toLocaleDateString("en-US",{month:"short",day:"numeric"}),tags:[]};
+      await store.put(rec,shot.blob);fitPics.unshift(rec);last=rec;
+    }catch(err){$("fitNote").textContent="A photo couldn't be saved."}
+  }
+  renderFits();if(last&&files.length===1)openFit(last);
+}
+$("fitCam").onchange=addFits;$("fitPick").onchange=addFits;
 
 /* ---------- scanning ---------- */
 let queue=[], editing=null, blob=null, previewUrl=null, scanRun=0, touched=new Set();
@@ -426,11 +535,6 @@ async function cutout(source){
   try{
     const data=await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result.split(",")[1]);f.readAsDataURL(source)});
     const [png]=await native("cutout",data);if(!png)return null;
-    return await squareUp(png,true);
-  }catch(e){return null}
-}
-/* Trims a see-through picture, centres it on a square and reads its color. */
-async function squareUp(png,check){
     const bmp=await createImageBitmap(await (await fetch("data:image/png;base64,"+png)).blob());
     const c=el("canvas");c.width=bmp.width;c.height=bmp.height;const x=c.getContext("2d");x.drawImage(bmp,0,0);
     const d=x.getImageData(0,0,c.width,c.height).data;
@@ -438,7 +542,7 @@ async function squareUp(png,check){
     for(let y=0;y<c.height;y++)for(let i=0;i<c.width;i++){const at=(y*c.width+i)*4;if(d[at+3]<128)continue;
       n++;if(i<x0)x0=i;if(i>x1)x1=i;if(y<y0)y0=y;if(y>y1)y1=y;
       if(n%7===0){const k=(d[at]>>3)+","+(d[at+1]>>3)+","+(d[at+2]>>3);rows.set(k,(rows.get(k)||0)+1)}}
-    const share=n/(c.width*c.height);if(!n||(check&&(share<.03||share>.97)))return null;
+    const share=n/(c.width*c.height);if(share<.03||share>.97)return null;
     const w=x1-x0+1,h=y1-y0+1,side=Math.round(Math.max(w,h)*1.12);
     const out=el("canvas");out.width=out.height=side;const o=out.getContext("2d");
     o.drawImage(c,x0,y0,w,h,(side-w)>>1,(side-h)>>1,w,h);
@@ -446,32 +550,7 @@ async function squareUp(png,check){
     o.globalCompositeOperation="destination-over";o.fillStyle="#fff";o.fillRect(0,0,side,side);
     const onWhite=await new Promise(ok=>out.toBlob(ok,"image/jpeg",.9));
     return {clear,onWhite,color:colorOfPixels(rows)};
-}
-const only=(cat,test=()=>true)=>TYPES[cat].filter(test);
-const PARTS={hat:()=>["Baseball cap","Beanie","Sun hat"],outer:()=>TYPES.Outerwear,top:()=>TYPES.Top,dress:()=>TYPES.Dress,
-  bottom:()=>TYPES.Bottom,shoes:()=>TYPES.Shoes,bag:()=>["Backpack","Handbag","Tote bag"]};
-let fit=null;
-$("fit").onchange=async e=>{
-  const file=e.target.files[0];e.target.value="";if(!file)return;
-  if(!ready){$("storeNote").textContent="Still loading. Try again in a moment.";return}
-  if(!window.AndroidScan){$("storeNote").textContent="Fit pics work in the Android app.";return}
-  $("storeNote").textContent="Finding each piece in your fit…";
-  try{
-    const shot=await shrink(file,1400),data=(await toData(shot.blob)).split(",")[1];
-    const found=await native("segment",data),pieces=[];
-    for(const[part,png]of found){const p=await squareUp(png);if(p&&PARTS[part])pieces.push({...p,part})}
-    if(!pieces.length){$("storeNote").textContent="I couldn't find clothes in that photo. Try a full, well-lit shot of one person.";return}
-    $("storeNote").textContent="Found "+pieces.length+(pieces.length===1?" piece.":" pieces.")+" Check each one, then save or skip.";
-    fit={ids:[]};queue=pieces;nextInQueue();
-  }catch(err){$("storeNote").textContent="That photo couldn't be read."}
-};
-/* Saves the kept pieces together as an outfit. */
-async function finishFit(){
-  const done=fit;fit=null;$("cancelItem").textContent="Cancel";
-  if(!done)return;
-  if(done.ids.length<2){$("storeNote").textContent=done.ids.length?"Saved 1 piece.":"";return}
-  try{await saveOutfit("Fit "+(outfits.length+1),done.ids);$("storeNote").textContent="Saved "+done.ids.length+" pieces, plus the whole fit under Outfits."}
-  catch(e){$("storeNote").textContent="Pieces saved, but the outfit couldn't be."}
+  }catch(e){return null}
 }
 let original=null,cleared=null;
 function setPhoto(useCut){
@@ -480,18 +559,10 @@ function setPhoto(useCut){
   $("bgBtn").hidden=!cleared;$("bgBtn").textContent=useCut?"Keep the background instead":"Remove the background";
   $("bgBtn").onclick=()=>setPhoto(!useCut);
 }
-async function nextPiece(p){
-  editing=null;userTypedName=false;original=p.onWhite;cleared=p.clear;blob=p.clear;const run=++scanRun;
-  if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(blob);
-  showDialog(queue.length?"From your fit ("+queue.length+" more after this)":"From your fit (last one)",{name:"",type:"",color:p.color,style:"Any",season:"Any"},previewUrl,false);
-  $("cancelItem").textContent="Skip";setPhoto(true);$("bgBtn").hidden=true;
-  await recognise(p.onWhite,run,PARTS[p.part]());
-}
 async function nextInQueue(){
   userTypedName=false;
   const file=queue.shift();
-  if(!file){if($("itemDlg").open)$("itemDlg").close();finishFit();return}
-  if(file.part)return nextPiece(file);
+  if(!file){if($("itemDlg").open)$("itemDlg").close();return}
   let shot;try{shot=await shrink(file,1200)}catch(e){$("storeNote").textContent="One photo couldn't be read. Try a JPEG or PNG.";return nextInQueue()}
   editing=null;blob=original=shot.blob;cleared=null;const run=++scanRun;
   if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(blob);
@@ -509,12 +580,12 @@ async function nextInQueue(){
 }
 let extra={},userTypedName=false;
 $("fName").addEventListener("input",()=>userTypedName=true);
-async function recognise(image,run,only){
+async function recognise(image,run){
   extra={};const problem="";
   if(!sample){$("scanNote").textContent="Check the color and pick the type.";return}
   $("scanNote").textContent="Looking at your photo…";
   try{
-    const r=await sample.json("The photo shows one clothing item or accessory. Reply with JSON only: {\"name\":short name,\"brand\":brand only if a logo or name is clearly visible, else empty,\"cat\":one of "+CATS.join("|")+",\"color\":one of "+COLORS.join("|")+",\"material\":your best visual judgment, one of "+MATERIALS.join("|")+",\"style\":one of "+STYLES.join("|")+",\"season\":one of "+SEASONS.join("|")+"}",{images:[image],modelTier:"default",only});
+    const r=await sample.json("The photo shows one clothing item or accessory. Reply with JSON only: {\"name\":short name,\"brand\":brand only if a logo or name is clearly visible, else empty,\"cat\":one of "+CATS.join("|")+",\"color\":one of "+COLORS.join("|")+",\"material\":your best visual judgment, one of "+MATERIALS.join("|")+",\"style\":one of "+STYLES.join("|")+",\"season\":one of "+SEASONS.join("|")+"}",{images:[image],modelTier:"default"});
     if(run!==scanRun)return;
     const allowed={type:Object.keys(CATOF),color:COLORS,style:STYLES,season:SEASONS,material:MATERIALS};
     for(const k in FIELDS){const v=r?.[k];if(!touched.has(FIELDS[k])&&typeof v==="string"&&v&&(k==="brand"||allowed[k]?.includes(v)))$(FIELDS[k]).value=v.slice(0,60)}
@@ -547,9 +618,8 @@ $("saveItem").onclick=async()=>{
     if(backPhoto)rec.back=backPhoto;else delete rec.back;
     await store.put(rec,blob);
     const i=items.findIndex(x=>x.id===rec.id);i<0?items.unshift(rec):items[i]=rec;
-    render();const added=!editing,fromFit=added&&!!fit;if(fromFit)fit.ids.push(rec.id);
-    editing?$("itemDlg").close():nextInQueue();
-    if(added&&!fromFit&&navigator.onLine)findOnline(rec);
+    render();const added=!editing;editing?$("itemDlg").close():nextInQueue();
+    if(added&&navigator.onLine)findOnline(rec);
   }catch(e){$("saveItem").disabled=false;$("scanNote").textContent="Couldn't save. Check your connection and try again."}
 };
 $("delItem").onclick=async()=>{
@@ -557,8 +627,8 @@ $("delItem").onclick=async()=>{
   try{await store.remove(editing);items=items.filter(x=>x.id!==editing.id);render();$("ideas").replaceChildren();$("itemDlg").close()}
   catch(e){$("scanNote").textContent="Couldn't delete. Try again."}
 };
-$("cancelItem").onclick=()=>{scanRun++;queue.length||fit?nextInQueue():$("itemDlg").close()};
-$("itemDlg").addEventListener("cancel",()=>{scanRun++;queue=[];finishFit()});
+$("cancelItem").onclick=()=>{scanRun++;queue.length?nextInQueue():$("itemDlg").close()};
+$("itemDlg").addEventListener("cancel",()=>{scanRun++;queue=[]});
 
 /* ---------- outfits ---------- */
 let chosen=new Set();
@@ -663,15 +733,14 @@ function parseMaterial(text){
   if(parts.length)return parts[0][0]>50?parts[0][1]:"Blend";
   return FIBERS.find(f=>new RegExp("\\b"+f+"\\b","i").test(t))||"";
 }
-const native=(method,data)=>new Promise(ok=>{const id=++scanId;scans[id]=ok;setTimeout(()=>{if(scans[id]){delete scans[id];ok([])}},60000);AndroidScan[method](id,data)});
+const native=(method,data)=>new Promise(ok=>{const id=++scanId;scans[id]=ok;setTimeout(()=>{if(scans[id]){delete scans[id];ok([])}},30000);AndroidScan[method](id,data)});
 const phoneScan={json:async(prompt,o)=>{
   const data=await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result.split(",")[1]);f.readAsDataURL(o.images[0])});
   const text=(await native("readTag",data)).join("\n");
   if(o.tag)return {...parseTag(text),material:parseMaterial(text)};
   const out={brand:parseTag(text).brand},vector=await native("scan",data);
   if(vector.length&&window.EMB){
-    const table=o.only?Object.fromEntries(o.only.filter(t=>EMB.types[t]).map(t=>[t,EMB.types[t]])):EMB.types;
-    const types=rank(vector,table);
+    const types=rank(vector,EMB.types);
     out.type=types[0][0];out.others=types.slice(1,4).map(t=>t[0]);
     Object.assign(out,defaults(out.type));
     out.material=guessMaterial(vector,out.type)||out.material;
@@ -713,7 +782,7 @@ function describeFound(found,brand){
 
 /* ---------- tabs and start ---------- */
 let tab="closet";
-function go(t){tab=t;for(const s of["closet","outfits","ideas"])$("v-"+s).hidden=s!==t;document.querySelectorAll("nav button").forEach(b=>b.dataset.tab===t?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"));scrollTo(0,0)}
+function go(t){tab=t;for(const s of["closet","outfits","fits","ideas"])$("v-"+s).hidden=s!==t;document.querySelectorAll("nav button").forEach(b=>b.dataset.tab===t?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"));scrollTo(0,0)}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>go(b.dataset.tab));
 window.claude?.hot?.snapshot(()=>({tab}));
 window.claude?.hot?.ready?.(d=>d?.tab&&go(d.tab));
@@ -724,7 +793,7 @@ renderIdeaChips();
     store=await cloudStore()||await localStore();
     const all=await store.load();
     all.sort((a,b)=>b.id.localeCompare(a.id));
-    items=all.filter(r=>r.kind==="item").map(r=>r.style==="Smart"?{...r,style:"Smart casual"}:r).map(r=>({...r,size:String(r.size||"").replace(/^W(\d\d) L(\d\d)$/,"$1x$2")}));outfits=all.filter(r=>r.kind==="outfit");
+    items=all.filter(r=>r.kind==="item").map(r=>r.style==="Smart"?{...r,style:"Smart casual"}:r).map(r=>({...r,size:String(r.size||"").replace(/^W(\d\d) L(\d\d)$/,"$1x$2")}));outfits=all.filter(r=>r.kind==="outfit");fitPics=all.filter(r=>r.kind==="fit");
     ready=true;render();
     $("storeNote").textContent=store.cloud?"":store.persists?"Saved only in this browser on this device.":"This browser can't save. Your closet will be lost when you close the page.";
   }catch(e){$("storeNote").textContent="Couldn't load your closet. Close the page and open it again.";return}
