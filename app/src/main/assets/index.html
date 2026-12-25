@@ -664,8 +664,7 @@ $("saveItem").onclick=async()=>{
     if(backPhoto)rec.back=backPhoto;else delete rec.back;
     await store.put(rec,blob);
     const i=items.findIndex(x=>x.id===rec.id);i<0?items.unshift(rec):items[i]=rec;
-    render();const added=!editing;editing?$("itemDlg").close():nextInQueue();
-    if(added&&navigator.onLine)findOnline(rec);
+    render();editing?$("itemDlg").close():nextInQueue();
   }catch(e){$("saveItem").disabled=false;$("scanNote").textContent="Couldn't save. Check your connection and try again."}
 };
 $("delItem").onclick=async()=>{

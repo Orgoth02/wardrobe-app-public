@@ -7,7 +7,7 @@ Android will ask you to allow installs from your browser.
 
 Your photos and outfits stay on your phone. Recognition uses Marqo FashionSigLIP, bundled in the APK. It runs on the phone.
 The Shop tab sends a short search such as "men's tan chinos" to Bing to show photos.
-Store photo search sends only the item's name or brand, color and type to DuckDuckGo. Uninstalling the app deletes them.
+Store photo search, which opens only when you tap it, sends only the item's name or brand, color and type to DuckDuckGo. Uninstalling the app deletes them.
 
 Builds are signed with a private key held in the `SIGNING_KEY` Actions secret. Never commit it.
 Only install APKs from this repository's own Releases page.
