@@ -208,6 +208,7 @@ dt{font-size:13px;color:var(--muted)}
 </dialog>
 
 <script src="labels.js"></script>
+<script src="names.js"></script>
 <script src="embeddings.js"></script>
 <script>
 const CATS=["Top","Bottom","Dress","Outerwear","Shoes","Accessory"];
@@ -419,6 +420,31 @@ function paintColor(){
 function openColors(open){$("colorGrid").hidden=!open;$("colorBtn").setAttribute("aria-expanded",open)}
 $("colorBtn").onclick=()=>openColors($("colorGrid").hidden);
 let naming=false;
+/* Team, school, city and brand names one or two letters away from an unsure reading. */
+function distance(a,b){
+  let row=Array.from({length:b.length+1},(_,j)=>j);
+  for(let i=1;i<=a.length;i++){const next=[i];for(let j=1;j<=b.length;j++)next[j]=Math.min(next[j-1]+1,row[j]+1,row[j-1]+(a[i-1]===b[j-1]?0:1));row=next}
+  return row[b.length];
+}
+function knownName(readings,names){
+  const heard=[];
+  for(const reading of readings)for(const line of [reading.replace(/\n/g," "),...reading.split("\n")]){const k=squash(line);if(k.length>=4)heard.push(k)}
+  const scored=names.map(name=>{
+    const key=squash(name);if(key.length<5)return null;
+    const near=heard.map(h=>1-distance(h,key)/Math.max(h.length,key.length));
+    return {name,best:Math.max(0,...near),total:near.reduce((sum,v)=>sum+Math.max(0,v-.5),0)};
+  }).filter(x=>x&&x.best>=.8).sort((a,b)=>b.best-a.best||b.total-a.total);
+  if(!scored.length||(scored[1]&&scored[1].best===scored[0].best&&scored[1].total===scored[0].total))return"";
+  return scored[0].name;
+}
+/* What to call the print: the reading itself when the reader is sure, else the known name it resembles. */
+function settlePrint([text,sure,...readings],names){
+  if(!text||sure>=.6)return text||"";
+  const name=knownName(readings,names);
+  if(name)return[name,...text.match(/\b\d{2,4}\b/g)||[]].join(" ");
+  return sure<.4?"":text; // too doubtful to put in a name
+}
+
 /* Words printed on the item itself, tidied for use in its name. */
 function printedWords(text,brand){
   const skip=new Set([...brand.split(/\s+/),brand].map(squash).filter(Boolean));
@@ -621,7 +647,7 @@ async function recognise(image,run){
   if(!sample){$("scanNote").textContent="Check the color and pick the type.";return}
   $("scanNote").textContent="Looking at your photo…";
   try{
-    const r=await sample.json("The photo shows one clothing item or accessory. Reply with JSON only: {\"name\":short name,\"brand\":brand only if a logo or name is clearly visible, else empty,\"cat\":one of "+CATS.join("|")+",\"color\":one of "+COLORS.join("|")+",\"material\":your best visual judgment, one of "+MATERIALS.join("|")+",\"style\":one of "+STYLES.join("|")+",\"season\":one of "+SEASONS.join("|")+"}",{images:[image],modelTier:"default"});
+    const r=await sample.json("The photo shows one clothing item or accessory. Reply with JSON only: {\"name\":short name,\"brand\":brand only if a logo or name is clearly visible, else empty,\"cat\":one of "+CATS.join("|")+",\"color\":one of "+COLORS.join("|")+",\"material\":your best visual judgment, one of "+MATERIALS.join("|")+",\"style\":one of "+STYLES.join("|")+",\"season\":one of "+SEASONS.join("|")+"}",{images:[image],original,modelTier:"default"});
     if(run!==scanRun)return;
     const allowed={type:Object.keys(CATOF),color:COLORS,style:STYLES,season:SEASONS,material:MATERIALS};
     for(const k in FIELDS){const v=r?.[k];if(!touched.has(FIELDS[k])&&typeof v==="string"&&v&&(k==="brand"||allowed[k]?.includes(v)))$(FIELDS[k]).value=v.slice(0,60)}
@@ -773,7 +799,12 @@ function parseMaterial(text){
 const native=(method,data)=>new Promise(ok=>{const id=++scanId;scans[id]=ok;setTimeout(()=>{if(scans[id]){delete scans[id];ok([])}},30000);AndroidScan[method](id,data)});
 const phoneScan={json:async(prompt,o)=>{
   const data=await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result.split(",")[1]);f.readAsDataURL(o.images[0])});
-  const text=(await native(o.tag?"readTag":"readPrint",data)).join("\n");
+  let text;
+  if(o.tag)text=(await native("readTag",data)).join("\n");
+  else{
+    const whole=await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result.split(",")[1]);f.readAsDataURL(o.original||o.images[0])});
+    text=settlePrint(await new Promise(ok=>{const id=++scanId;scans[id]=ok;setTimeout(()=>{if(scans[id]){delete scans[id];ok([])}},30000);AndroidScan.readPrint(id,data,whole)}),window.NAMES||[]);
+  }
   if(o.tag)return {...parseTag(text),material:parseMaterial(text)};
   const out={brand:parseTag(text).brand},vector=await native("scan",data);
   if(vector.length&&window.EMB){

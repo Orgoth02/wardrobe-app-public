@@ -415,18 +415,21 @@ public class MainActivity extends Activity {
             }
         }
 
-        /** The words printed on an item. Tags are read once, by readTag, so no line of them is dropped. */
+        /** The words printed on an item, from its cut-out picture and the photo it came from. */
         @JavascriptInterface
-        public void readPrint(final int id, final String base64) {
+        public void readPrint(final int id, final String cutout, final String photo) {
             worker.execute(() -> {
                 try {
-                    byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
-                    String text = PrintReader.read(BitmapFactory.decodeByteArray(bytes, 0, bytes.length));
-                    reply(id, new JSONArray().put(text).toString());
+                    reply(id, PrintReader.read(picture(cutout), picture(photo)).toString());
                 } catch (Exception e) {
                     reply(id, "[]");
                 }
             });
+        }
+
+        private Bitmap picture(String base64) {
+            byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
         }
 
         private void reply(int id, String json) {
