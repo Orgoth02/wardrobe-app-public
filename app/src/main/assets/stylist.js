@@ -128,9 +128,11 @@ function taste(ratings){
   return {color,type,banned};
 }
 function liking(pieces,t){
-  if(!t)return 0;
+  /* starred pieces get picked more often */
+  const starred=Math.min(2,pieces.filter(p=>p.fav).length*.9);
+  if(!t)return starred;
   const sum=(map,key)=>pairs(pieces.map(p=>p[key])).reduce((n,k)=>n+(map[k]||0),0);
-  return Math.max(-2.5,Math.min(2.5,sum(t.color,"color")*.4+sum(t.type,"type")*.3));
+  return starred+Math.max(-2.5,Math.min(2.5,sum(t.color,"color")*.4+sum(t.type,"type")*.3));
 }
 
 /* Best outfits from a wardrobe. random sets how much repeated taps vary.

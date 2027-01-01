@@ -48,6 +48,11 @@ button:active,.btn:active{transform:scale(.95)}
 #logBody p,#packBody li{font-size:14px;margin:4px 0}
 #packBody ul{list-style:none;padding:0}
 #packBody label{display:flex;gap:10px;align-items:center;min-height:36px}
+.rate{flex-wrap:wrap;align-items:center}
+.star{color:#b8860b}
+.dup{margin-top:12px;border:1px solid #c4461b;border-radius:18px;padding:12px}.dup p{margin:0;font-size:14px}.dup p:first-child{font-weight:600;color:#c4461b}
+.dup-row{display:flex;gap:8px;overflow-x:auto;margin:8px 0}.dup-row figure{margin:0;width:84px;flex:none;font-size:12px;text-align:center}.dup-row img{width:84px;height:84px;object-fit:contain}
+.wish{display:flex;gap:12px;align-items:center}.wish>img{width:84px;height:84px;object-fit:cover;border-radius:11px;flex:none}.wish h3{margin:0 0 2px;font-size:17px}
 </style>
 </head>
 <body>
@@ -146,6 +151,7 @@ button:active,.btn:active{transform:scale(.95)}
 <section id="v-shop" hidden>
   <div class="hero"><h1>What to buy.</h1><p>Pieces that would go with what you own.</p><button class="btn" id="shopGo">Find suggestions</button></div>
   <div class="wrap">
+    <div id="wishBox" hidden><h2 style="margin:0 0 8px">Wishlist</h2><div class="list" id="wishes"></div></div>
     <div class="meta">Shop for</div><div class="chips" id="shopFor"></div>
     <div class="meta">Budget</div><div class="chips" id="shopBudget"></div>
     <p class="note" id="shopNote" aria-live="polite">Photos come from a Bing image search, so this needs internet. Some may be ads.</p>
@@ -238,6 +244,7 @@ dt{font-size:13px;color:var(--muted)}
   <div class="chips" id="vViews" style="justify-content:center;margin-top:12px" hidden></div>
   <h2 id="vName"></h2><p id="vBrand"></p><p class="meta" id="vAbout" style="text-align:center;margin-top:8px"></p>
   <dl id="vInfo"></dl>
+  <button type="button" class="btn ghost" id="vFav" style="width:100%;margin-top:16px"></button>
   <button type="button" class="btn ghost" id="vWore" style="width:100%;margin-top:16px"></button>
   <div class="pair"><button type="button" class="btn" id="vStyle">Style this</button><button type="button" class="btn ghost" id="vWash"></button></div>
   <button type="button" class="btn ghost" id="vFind" style="width:100%;margin-top:16px">Replace with a store photo</button>
@@ -250,6 +257,7 @@ dt{font-size:13px;color:var(--muted)}
   <p class="meta" id="scanNote" aria-live="polite"></p>
   <button type="button" class="btn link" id="bgBtn" hidden></button>
   <label class="field">Name<input id="fName" maxlength="90" placeholder="White T-shirt"></label>
+  <div id="dupBox" class="dup" aria-live="polite" hidden></div>
   <div class="field">Back photo
     <img id="backPreview" class="photo" alt="Back of the item" hidden>
     <div class="actions" style="margin-top:4px"><label class="btn ghost">Take back photo<input id="backCam" type="file" accept="image/*" capture="environment" hidden></label><label class="btn ghost">Choose<input id="backPick" type="file" accept="image/*" hidden></label><button type="button" class="btn link" id="backDrop" hidden>Remove</button></div>
@@ -312,7 +320,7 @@ const colorLine=color=>{const w=el("span","swatch");w.append(dot(color),document
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
-let items=[], outfits=[], fitPics=[], ratings=[], store=null, sample=null, ready=false;
+let items=[], outfits=[], fitPics=[], ratings=[], wishes=[], store=null, sample=null, ready=false;
 let filter="All", wantStyle="Any", wantSeason="Any";
 
 /* ---------- storage: private account storage, or this browser only ---------- */
@@ -344,12 +352,12 @@ function chips(box,values,current,pick){
   box.replaceChildren(...values.map(v=>{const b=el("button","chip",v);b.setAttribute("aria-pressed",v===current);b.onclick=()=>pick(v);return b}));
 }
 function itemCard(it,onClick){
-  const b=el("button","card");b.append(photo(it),el("div","name",it.name),el("div","meta",[it.type||it.cat,it.brand,it.size].filter(Boolean).join(" · ")),Object.assign(el("div","meta"),{}));b.lastChild.append(colorLine(it.color));if(it.dirty){b.classList.add("dirty");b.append(el("div","meta laundry","In the laundry"))}b.onclick=()=>onClick(it,b);return b;
+  const b=el("button","card");b.append(photo(it),el("div","name",it.name),el("div","meta",[it.type||it.cat,it.brand,it.size].filter(Boolean).join(" · ")),Object.assign(el("div","meta"),{}));b.lastChild.append(colorLine(it.color));if(it.fav)b.querySelector(".name").prepend(el("span","star","★ "));if(it.dirty){b.classList.add("dirty");b.append(el("div","meta laundry","In the laundry"))}b.onclick=()=>onClick(it,b);return b;
 }
 function renderCloset(){
-  chips($("catChips"),["All",...CATS],filter,v=>{filter=v;renderCloset()});
-  const shown=items.filter(i=>(filter==="All"||i.cat===filter)&&matches(i,$("search").value));
-  $("closet").replaceChildren(...(shown.length?shown.map(i=>itemCard(i,viewItem)):[el("p","empty",items.length?($("search").value.trim()?"Nothing matches that search.":"Nothing of this type yet."):"Your closet is empty. Lay an item on a plain surface and take a photo.")]));
+  chips($("catChips"),["All","★ Favorites",...CATS],filter,v=>{filter=v;renderCloset()});
+  const shown=items.filter(i=>(filter==="All"||(filter==="★ Favorites"?i.fav:i.cat===filter))&&matches(i,$("search").value));
+  $("closet").replaceChildren(...(shown.length?shown.map(i=>itemCard(i,viewItem)):[el("p","empty",items.length?($("search").value.trim()?"Nothing matches that search.":filter==="★ Favorites"?"No favorites yet. Tap a piece, then Add to favorites.":"Nothing of this type yet."):"Your closet is empty. Lay an item on a plain surface and take a photo.")]));
   $("closet").style.display=shown.length?"":"block";
   const dirty=items.filter(i=>i.dirty).length;
   $("washAll").hidden=!dirty;$("washAll").textContent=dirty===1?"Laundry done: mark 1 piece clean":"Laundry done: mark "+dirty+" pieces clean";
@@ -368,7 +376,7 @@ function renderOutfits(){
       try{await store.remove(o);outfits=outfits.filter(x=>x!==o);renderOutfits()}catch(e){del.textContent="Couldn't delete"}};
     const card=outfitCard(o.name,pieces.map(p=>p.name).join(", "),pieces,del),wash=pieces.filter(p=>p.dirty);
     if(wash.length)card.append(el("p","note why","In the laundry: "+wash.map(p=>p.name).join(", ")));
-    if(pieces.length)card.append(woreButton(pieces));
+    if(pieces.length)card.append(actionRow(woreButton(pieces),shareButton(o.name,pieces)));
     return card;
   });
   $("outfits").replaceChildren(...(cards.length?cards:[el("p","empty","No saved outfits yet.")]));
@@ -488,7 +496,7 @@ function fill(sel,values){$(sel).replaceChildren(...values.map(v=>el("option",nu
 $("fType").append(new Option("Choose a type",""),...Object.entries(TYPES).map(([c,list])=>{const g=el("optgroup");g.label=c==="Dress"?"Dresses and one-pieces":c;g.append(...list.map(t=>new Option(t,t)));return g}));
 function paintColor(){
   const c=$("fColor").value;$("colorBtn").replaceChildren(dot(c),document.createTextNode(c));
-  $("colorGrid").replaceChildren(...COLORS.map(v=>{const b=el("button");b.type="button";b.append(dot(v),document.createTextNode(v));b.setAttribute("aria-pressed",v===c);b.onclick=()=>{$("fColor").value=v;touched.add("fColor");openColors(false);paintColor();autoName()};return b}));
+  $("colorGrid").replaceChildren(...COLORS.map(v=>{const b=el("button");b.type="button";b.append(dot(v),document.createTextNode(v));b.setAttribute("aria-pressed",v===c);b.onclick=()=>{$("fColor").value=v;touched.add("fColor");openColors(false);paintColor();checkDuplicate();autoName()};return b}));
 }
 function openColors(open){$("colorGrid").hidden=!open;$("colorBtn").setAttribute("aria-expanded",open)}
 $("colorBtn").onclick=()=>openColors($("colorGrid").hidden);
@@ -566,7 +574,7 @@ function showDialog(title,values,src,isEdit){
   $("itemTitle").textContent=title;$("preview").src=src;
   for(const k in FIELDS)$(FIELDS[k]).value=values[k]||(k==="material"?"Not set":"");
   $("delItem").hidden=!isEdit;$("delItem").textContent="Delete";$("saveItem").disabled=false;$("scanNote").textContent="";
-  touched=new Set();naming=!isEdit;backPhoto=values.back||null;paintBack();renderSize();$("bgBtn").hidden=true;$("bgBtn").disabled=false;openColors(false);paintColor();$("guesses").hidden=true;if(!$("itemDlg").open)$("itemDlg").showModal();$("itemDlg").scrollTop=0;
+  touched=new Set();naming=!isEdit;backPhoto=values.back||null;paintBack();renderSize();$("bgBtn").hidden=true;$("bgBtn").disabled=false;openColors(false);paintColor();checkDuplicate();$("guesses").hidden=true;if(!$("itemDlg").open)$("itemDlg").showModal();$("itemDlg").scrollTop=0;
 }
 function viewItem(it){
   $("vPhoto").alt=it.name;$("viewDlg").dataset.id=it.id;showViews(it,"Front");$("vFind").onclick=()=>findOnline(it);$("vFind").hidden=!window.AndroidScan;$("vName").textContent=it.name;$("vAbout").textContent=it.details||"";$("vBrand").textContent=it.brand||"";
@@ -576,6 +584,8 @@ function viewItem(it){
   const wash=()=>{$("vWash").textContent=it.dirty?"It's clean again":"Put in laundry"};wash();
   $("vWash").onclick=async()=>{it.dirty=!it.dirty;try{await store.put(it)}catch(e){it.dirty=!it.dirty}wash();render();$("ideas").replaceChildren();$("ideaNote").textContent=""};
   $("vStyle").onclick=()=>styleThis(it);
+  const star=()=>{$("vFav").textContent=it.fav?"★ In favorites (tap to remove)":"☆ Add to favorites"};star();
+  $("vFav").onclick=async()=>{it.fav=!it.fav;try{await store.put(it)}catch(e){it.fav=!it.fav}star();render()};
   const worn=()=>{const n=(it.worn||[]).length;$("vWore").textContent=(wornToday([it])?"Worn today (tap to undo)":"I wore this today")+(n?" · "+n+(n===1?" time":" times"):"")};worn();
   $("vWore").onclick=async()=>{await toggleWorn([it]);worn()};
   $("viewDlg").showModal();
@@ -691,6 +701,7 @@ async function nextInQueue(){
     if(cut){cleared=cut.clear;forScan=cut.onWhite;setPhoto(true);if(!touched.has("fColor")){$("fColor").value=cut.color;paintColor()}}
   }
   await recognise(forScan,run);
+  if(run===scanRun)checkDuplicate();
   if(run===scanRun&&window.AndroidScan&&!cleared)$("scanNote").textContent+=" The background couldn't be removed from this one.";
 }
 let extra={},userTypedName=false;
@@ -792,7 +803,7 @@ function showIdeas(list){
     const card=outfitCard(o.title||"Look "+(n+1),o.p.map(i=>i.name).join(", "),o.p,save);
     if(o.why)card.append(el("p","note why",o.why));
     rateRow(o.p,card);
-    card.append(woreButton(o.p));
+    card.append(actionRow(woreButton(o.p),shareButton(o.title||"Outfit idea",o.p)));
     return card;
   }));
 }
@@ -1032,6 +1043,7 @@ async function loadPhotos(c,run){
     const b=el("button"),img=picture(src);img.className="";img.onerror=()=>b.remove();
     b.append(img);b.onclick=()=>browse(c.query);return b;
   }));
+  c.thumb=found[0]||"";c.paintWish?.();
   if(!found.length)strip.append(el("span","meta","No photos came through. Tap See more."));
   else c.fresh.forEach(f=>f.replaceChildren(picture(found[0])));
 }
@@ -1058,7 +1070,7 @@ async function showShop(){
       card.append(el("div","name","Wear it with your stuff"));
       for(const set of sets){const row=lookRow(set);c.fresh.push(row.querySelector(".new > .blank"));card.append(row)}
     }
-    card.append(more);
+    card.append(actionRow(more,wishButton(c,idea)));
     return c;
   });
   $("shop").replaceChildren(...cards.map(c=>c.card));
@@ -1083,7 +1095,7 @@ async function loadAll(){
   const all=await store.load();
   all.sort((a,b)=>b.id.localeCompare(a.id));
   items=all.filter(r=>r.kind==="item").map(r=>r.style==="Smart"?{...r,style:"Smart casual"}:r).map(r=>({...r,size:String(r.size||"").replace(/^W(\d\d) L(\d\d)$/,"$1x$2")}));outfits=all.filter(r=>r.kind==="outfit");fitPics=all.filter(r=>r.kind==="fit");
-  ratings=all.filter(r=>r.kind==="rating");$("forget").hidden=!ratings.length;
+  ratings=all.filter(r=>r.kind==="rating");wishes=all.filter(r=>r.kind==="wish");renderWishes();$("forget").hidden=!ratings.length;
 }
 
 /* ---------- search and color tips ---------- */
@@ -1100,6 +1112,73 @@ function matches(it,query){
 $("search").oninput=()=>renderCloset();
 function paintAdvice(){
   $("advice").replaceChildren(...Stylist.advise(items.filter(i=>chosen.has(i.id))).map(a=>el("li",a.good?"":"bad",a.text)));
+}
+
+/* ---------- share an outfit as one picture ---------- */
+const actionRow=(...buttons)=>{const row=el("div","rate");row.append(...buttons);return row};
+const loaded=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=src});
+async function outfitPicture(title,pieces){
+  const set=[...pieces].sort((a,b)=>ORDER.indexOf(a.cat)-ORDER.indexOf(b.cat));
+  const W=1080,cols=set.length>1?2:1,cell=(W-60-(cols-1)*30)/cols,box=Math.min(cell,600),rows=Math.ceil(set.length/cols);
+  const c=el("canvas");c.width=W;c.height=150+rows*(box+90)+30;const x=c.getContext("2d");
+  x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);
+  x.fillStyle="#1d1d1f";x.textAlign="center";x.font="600 56px sans-serif";x.fillText(title,W/2,100,W-60);
+  x.font="32px sans-serif";
+  for(let n=0;n<set.length;n++){
+    const left=30+(n%cols)*(cell+30),top=150+Math.floor(n/cols)*(box+90),img=await loaded(store.src(set[n]));
+    const k=Math.min(cell/img.width,box/img.height),w=img.width*k,h=img.height*k;
+    x.drawImage(img,left+(cell-w)/2,top+(box-h)/2,w,h);
+    x.fillText(set[n].name,left+cell/2,top+box+48,cell);
+  }
+  return c.toDataURL("image/jpeg",.9);
+}
+function shareButton(title,pieces){
+  const b=el("button","chip","Share");
+  b.onclick=async()=>{
+    b.disabled=true;b.textContent="Making picture…";let ok=true;
+    try{
+      const data=await outfitPicture(title,pieces);
+      if(window.AndroidShare)ok=AndroidShare.image(data.split(",")[1]);
+      else{const a=el("a");a.href=data;a.download="outfit.jpg";a.click()}
+    }catch(e){ok=false}
+    b.disabled=false;b.textContent=ok?"Share":"Couldn't share, retry";
+  };
+  return b;
+}
+
+/* ---------- duplicate warning ---------- */
+function checkDuplicate(){
+  const box=$("dupBox"),type=$("fType").value,color=$("fColor").value,brand=$("fBrand").value.trim().toLowerCase();
+  const same=editing||!type?[]:items.filter(i=>i.type===type&&i.color===color&&(!brand||!i.brand||i.brand.toLowerCase()===brand));
+  box.hidden=!same.length;if(!same.length){box.replaceChildren();return}
+  const row=el("div","dup-row");
+  for(const i of same.slice(0,4)){const f=el("figure");f.append(photo(i),el("figcaption",null,i.name));row.append(f)}
+  box.replaceChildren(el("p",null,same.length===1?"You may already have this one:":"You may already have this ("+same.length+" look alike):"),row,el("p","meta","Tap Cancel to skip it, or Save to add it anyway."));
+}
+$("fType").addEventListener("change",checkDuplicate);$("fBrand").addEventListener("input",checkDuplicate);
+
+/* ---------- wishlist ---------- */
+const wishId=c=>"wish-"+c.query.toLowerCase();
+function wishButton(c,idea){
+  const b=el("button","chip");
+  c.paintWish=()=>{const on=wishes.some(w=>w.id===wishId(c));b.textContent=on?"♥ On wishlist":"♡ Save to wishlist";b.setAttribute("aria-pressed",on)};
+  b.onclick=async()=>{
+    const id=wishId(c),old=wishes.find(w=>w.id===id);
+    try{if(old){await store.remove(old);wishes=wishes.filter(w=>w!==old)}
+      else{const rec={id,kind:"wish",title:c.title,query:c.query,type:idea.type,color:idea.color,thumb:c.thumb?.startsWith("https://")?c.thumb:""};await store.put(rec);wishes=[rec,...wishes]}}
+    catch(e){b.textContent="Couldn't save, retry";return}
+    renderWishes();c.paintWish();
+  };
+  c.paintWish();return b;
+}
+function renderWishes(){
+  $("wishBox").hidden=!wishes.length;
+  $("wishes").replaceChildren(...wishes.map(w=>{
+    const box=el("div","outfit wish"),see=el("button","chip","See more"),drop=el("button","chip","Remove"),text=el("div");
+    if(w.thumb){const img=el("img");img.src=w.thumb;img.alt=w.title;img.referrerPolicy="no-referrer";img.onerror=()=>img.remove();box.append(img)}
+    see.onclick=()=>browse(w.query);
+    drop.onclick=async()=>{try{await store.remove(w);wishes=wishes.filter(x=>x!==w);renderWishes()}catch(e){drop.textContent="Retry"}};
+    text.append(el("h3",null,w.title),el("div","meta",w.type),actionRow(see,drop));box.append(text);return box}));
 }
 
 /* ---------- wear log ---------- */
@@ -1210,7 +1289,7 @@ $("forget").onclick=async()=>{
   for(const r of [...ratings]){try{await store.remove(r);ratings=ratings.filter(x=>x!==r)}catch(e){}}
   b.textContent="Forget my likes and dislikes";b.hidden=!ratings.length;$("ideas").replaceChildren();$("ideaNote").textContent="";
 };
-const KINDS=["item","outfit","fit","rating"];
+const KINDS=["item","outfit","fit","rating","wish"];
 const backupName=()=>"my-wardrobe-"+new Date().toLocaleDateString("en-CA")+".json";
 /* one record at a time, so a large closet doesn't have to be one giant string */
 async function backupParts(){
@@ -1234,8 +1313,9 @@ window.onBackup=async state=>{
 /* only accept what this app writes: known kinds, and pictures stored inside the file */
 const picture=v=>v===undefined||(typeof v==="string"&&v.startsWith("data:image/"));
 const strings=v=>Array.isArray(v)&&v.every(x=>typeof x==="string");
+const webLink=v=>!v||(typeof v==="string"&&v.startsWith("https://"));
 const valid=r=>r&&typeof r.id==="string"&&KINDS.includes(r.kind)&&picture(r.image)&&picture(r.back)&&
-  (r.kind==="item"?!!r.image&&typeof r.name==="string"&&typeof r.cat==="string":r.kind==="fit"?!!r.image:strings(r.items));
+  (r.kind==="wish"?typeof r.title==="string"&&typeof r.query==="string"&&webLink(r.thumb):r.kind==="item"?!!r.image&&typeof r.name==="string"&&typeof r.cat==="string":r.kind==="fit"?!!r.image:strings(r.items));
 $("restoreGo").onclick=()=>{if(ready)$("restoreFile").click()};
 $("restoreFile").onchange=async e=>{
   const file=e.target.files[0];e.target.value="";if(!file)return;
