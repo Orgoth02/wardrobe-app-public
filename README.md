@@ -27,3 +27,7 @@ Closet tab > Back up my closet saves everything, photos included, to one file. R
 ## Adding without a photo
 
 **Search online** on the Closet tab finds pictures with Bing image search. You can also share pictures to My Wardrobe from other apps.
+
+## Settings, fit boards and the widget
+
+Settings (top right) holds appearance, temperature units, backup and updates. Share opens a fit board you can recolor and rearrange. The home screen widget shows an outfit from your closet.

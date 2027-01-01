@@ -75,8 +75,22 @@ button:active,.btn:active{transform:scale(.95)}
 .meta{font-size:13px;color:var(--muted)}
 .card[aria-pressed=true]{border:2px solid #0071e3;padding:11px}
 .empty{text-align:center;color:var(--muted);padding:40px 16px}
+.searchrow{display:flex;gap:8px;align-items:center}.searchrow .search{flex:1;min-width:0}.searchrow .btn{flex:none}
+.top button{font-size:14px}
+.danger{color:#d70015}.btn.ghost.danger{border-color:#d70015}
+#settingsDlg h3,#statsDlg h3{margin:18px 0 6px;font-size:17px}
+#settingsDlg .backup{margin:18px 0 0}#settingsDlg .backup h2{font-size:17px}
+.setrow{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#board{display:block;width:auto;max-width:100%;max-height:54vh;margin:10px auto;border-radius:11px;border:1px solid var(--line);touch-action:none}
+#lookPhoto{display:block;max-width:100%;max-height:34vh;margin:12px auto;border-radius:11px}
+.part{border-top:1px solid var(--line);padding:12px 0}.part .pickers{display:flex;gap:8px}.part select{flex:1;min-width:0;min-height:40px;border:1px solid var(--line);border-radius:999px;padding:4px 12px;background:var(--surface);color:var(--ink);font-size:15px}
+.matches{display:flex;gap:8px;overflow-x:auto;margin-top:8px}.matches button{flex:none;width:104px;padding:6px;font-size:12px;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--ink)}
+.matches button[aria-pressed=true]{border:2px solid #0071e3;padding:5px}.matches img{width:90px;height:90px;object-fit:contain;display:block}
+#selectBar{position:fixed;left:8px;right:8px;bottom:76px;z-index:5;display:flex;gap:6px;align-items:center;justify-content:flex-end;padding:10px;border-radius:18px;background:var(--white);border:1px solid var(--line);box-shadow:0 4px 20px rgba(0,0,0,.2)}
+#selectBar span{margin-right:auto;font-size:14px}#selectBar .btn{padding:6px 14px}
+.bar{display:flex;align-items:center;gap:8px;font-size:14px;margin:4px 0}.bar span:first-child{width:104px;flex:none}.bar i{height:10px;border-radius:5px;background:var(--accent)}
 </style>
-<div class="top">My Wardrobe<button id="theme" type="button">Dark</button></div>
+<div class="top">My Wardrobe<button id="gear" type="button">Settings</button></div>
 <main>
 <div id="updateBar" class="update" hidden><span id="updateText" aria-live="polite"></span><button class="btn" id="updateGo" type="button">Update</button></div>
 <section id="v-closet">
@@ -91,16 +105,8 @@ button:active,.btn:active{transform:scale(.95)}
   </div>
   <p class="note" id="storeNote">Loading your closet…</p>
   <div class="wrap">
-<input class="search" id="search" type="search" placeholder="Search: navy jacket" aria-label="Search your closet" autocomplete="off">
+<div class="searchrow"><input class="search" id="search" type="search" placeholder="Search: navy jacket" aria-label="Search your closet" autocomplete="off"><button class="btn ghost" id="selectGo" type="button">Select</button></div>
 <div class="chips" id="catChips"></div><div class="grid" id="closet"></div></div>
-<div class="backup">
-  <h2>Backup</h2>
-  <p class="meta">Save your closet to a file, so a lost phone or an uninstall doesn't wipe it.</p>
-  <div class="actions"><button class="btn ghost" id="backupGo" type="button">Back up my closet</button><button class="btn ghost" id="restoreGo" type="button">Restore a backup</button></div>
-  <input type="file" id="restoreFile" hidden>
-  <p class="note" id="backupNote" aria-live="polite"></p>
-</div>
-<button class="btn ghost" id="version" type="button" hidden>Check for updates</button>
 </section>
 
 <style>
@@ -113,7 +119,7 @@ button:active,.btn:active{transform:scale(.95)}
 </style>
 <section id="v-outfits" hidden>
   <div class="hero"><h1>Saved outfits.</h1><p>Looks you want to wear again.</p><button class="btn" id="newOutfit">Make an outfit</button></div>
-  <div class="wrap"><div class="list" id="outfits"></div></div>
+  <div class="wrap"><div class="chips" id="folderChips" hidden></div><div class="list" id="outfits"></div></div>
 </section>
 
 <style>
@@ -164,7 +170,7 @@ button:active,.btn:active{transform:scale(.95)}
 <section id="v-ideas" hidden>
   <div class="band"><h1>What to wear.</h1><p>New combinations from your own clothes.</p></div>
   <div class="wrap">
-    <div class="actions center"><button class="btn" id="today" type="button">What should I wear today?</button><button class="btn ghost" id="packGo" type="button">Pack for a trip</button></div>
+    <div class="actions center"><button class="btn" id="today" type="button">What should I wear today?</button><button class="btn ghost" id="packGo" type="button">Pack for a trip</button><button class="btn ghost" id="lookGo" type="button">Recreate a look</button></div>
     <p class="note" id="weatherNote" aria-live="polite"></p>
     <div class="place" id="placeRow" hidden><input class="search" id="place" placeholder="Your city" aria-label="Your city" maxlength="60"><button class="btn" id="placeGo" type="button">Use city</button></div>
     <button class="btn link" id="placeChange" type="button" hidden>Change place</button>
@@ -173,7 +179,6 @@ button:active,.btn:active{transform:scale(.95)}
     <div class="actions" style="margin:8px 0 20px"><button class="btn" id="suggest">Suggest outfits</button><button class="btn ghost" id="ai" hidden>Ask the AI stylist</button></div>
     <p class="note" id="ideaNote" aria-live="polite"></p>
     <div class="list" id="ideas"></div>
-    <button class="btn link" id="forget" type="button" hidden>Forget my likes and dislikes</button>
   </div>
 </section>
 </main>
@@ -227,6 +232,47 @@ dt{font-size:13px;color:var(--muted)}
   <div class="end"><button class="btn ghost" id="pickCancel">Cancel</button></div>
 </dialog>
 
+<dialog id="settingsDlg">
+  <h2>Settings</h2>
+  <h3>Appearance</h3><div class="chips" id="sTheme"></div>
+  <h3>Fit board background</h3><div class="chips" id="sBoard"></div>
+  <h3>Temperature</h3><div class="chips" id="sUnits"></div>
+  <h3>Weather place</h3><div class="setrow"><span class="meta" id="sPlace"></span><button class="btn link" id="sForgetPlace" type="button">Forget</button></div>
+  <h3>Your closet</h3><div class="actions center"><button class="btn ghost" id="statsGo" type="button">Closet stats</button></div>
+  <div id="widgetBox" hidden><h3>Home screen widget</h3><p class="meta">Shows an outfit idea on your home screen. Anyone who can see your home screen can see it.</p>
+    <div class="actions center"><button class="btn ghost" id="widgetAdd" type="button">Add widget</button></div><p class="note" id="widgetNote" aria-live="polite"></p></div>
+<div class="backup">
+  <h2>Backup</h2>
+  <p class="meta">Save your closet to a file, so a lost phone or an uninstall doesn't wipe it.</p>
+  <div class="actions"><button class="btn ghost" id="backupGo" type="button">Back up my closet</button><button class="btn ghost" id="restoreGo" type="button">Restore a backup</button></div>
+  <input type="file" id="restoreFile" hidden>
+  <p class="note" id="backupNote" aria-live="polite"></p>
+</div>
+<button class="btn ghost" id="version" type="button" hidden>Check for updates</button>
+  <button class="btn link" id="forget" type="button" hidden>Forget my likes and dislikes</button>
+  <h3>Start over</h3><div class="actions center"><button class="btn link danger" id="wipe" type="button">Delete everything</button></div>
+  <div class="end"><button class="btn" id="settingsClose" type="button">Done</button></div>
+</dialog>
+<dialog id="statsDlg"><h2>Closet stats</h2><div id="statsBody"></div><div class="end"><button class="btn" id="statsClose" type="button">Close</button></div></dialog>
+<dialog id="boardDlg">
+  <h2>Fit board</h2>
+  <p class="meta">Drag pieces to move them. Pinch or use the buttons to resize.</p>
+  <canvas id="board" width="1080" height="1620" aria-label="Your outfit board"></canvas>
+  <div class="chips" id="boardThemes"></div>
+  <div class="actions center"><button class="chip" id="bSmall" type="button">Smaller</button><button class="chip" id="bBig" type="button">Bigger</button><button class="chip" id="bTurn" type="button">Rotate</button><button class="chip" id="bReset" type="button">Reset</button></div>
+  <p class="note" id="boardNote" aria-live="polite"></p>
+  <div class="end"><button class="btn ghost" id="boardClose" type="button">Close</button><button class="btn" id="boardShare" type="button">Share</button></div>
+</dialog>
+<dialog id="lookDlg">
+  <h2>Recreate a look</h2>
+  <p class="meta">Pick an outfit picture and I'll find the closest pieces you own. A full-length, front-facing photo works best.</p>
+  <div class="actions center"><label class="btn">Choose a picture<input id="lookPick" type="file" accept="image/*" hidden></label></div>
+  <img id="lookPhoto" alt="The look you picked" hidden>
+  <p class="note" id="lookNote" aria-live="polite"></p>
+  <div id="lookBody"></div>
+  <div class="end"><button class="btn ghost" id="lookClose" type="button">Close</button><button class="btn" id="lookSave" type="button" hidden>Save as outfit</button></div>
+</dialog>
+<div id="selectBar" hidden><span id="selectCount" aria-live="polite"></span><button class="btn ghost" id="selFav" type="button">Favorite</button><button class="btn ghost danger" id="selDelete" type="button">Delete</button><button class="btn" id="selDone" type="button">Done</button></div>
 <dialog id="renameDlg">
   <h2>Rename outfit</h2>
   <form id="renameForm">
@@ -285,9 +331,11 @@ dt{font-size:13px;color:var(--muted)}
 </dialog>
 
 <dialog id="outfitDlg">
-  <h2>Make an outfit</h2>
+  <h2 id="outfitTitle">Make an outfit</h2>
   <label class="field">Name<input id="oName" maxlength="60" placeholder="Friday night"></label>
-  <p class="meta" style="margin:12px 0 8px">Tap the pieces you want.</p>
+  <label class="field">Folder<input id="oFolder" maxlength="30" placeholder="None"></label>
+  <div class="chips" id="folderPick" style="margin-top:8px"></div>
+  <p class="meta" style="margin:4px 0 8px">Tap the pieces you want.</p>
   <div class="grid" id="builder"></div>
   <ul class="advice" id="advice" aria-live="polite"></ul>
   <div class="end"><button class="btn ghost" id="cancelOutfit">Cancel</button><button class="btn" id="saveOutfit">Save outfit</button></div>
@@ -367,7 +415,7 @@ function itemCard(it,onClick){
 function renderCloset(){
   chips($("catChips"),["All","★ Favorites",...CATS],filter,v=>{filter=v;renderCloset()});
   const shown=items.filter(i=>(filter==="All"||(filter==="★ Favorites"?i.fav:i.cat===filter))&&matches(i,$("search").value));
-  $("closet").replaceChildren(...(shown.length?shown.map(i=>itemCard(i,viewItem)):[el("p","empty",items.length?($("search").value.trim()?"Nothing matches that search.":filter==="★ Favorites"?"No favorites yet. Tap a piece, then Add to favorites.":"Nothing of this type yet."):"Your closet is empty. Lay an item on a plain surface and take a photo.")]));
+  $("closet").replaceChildren(...(shown.length?shown.map(i=>closetCard(i)):[el("p","empty",items.length?($("search").value.trim()?"Nothing matches that search.":filter==="★ Favorites"?"No favorites yet. Tap a piece, then Add to favorites.":"Nothing of this type yet."):"Your closet is empty. Lay an item on a plain surface and take a photo.")]));
   $("closet").style.display=shown.length?"":"block";
 }
 function outfitCard(title,sub,pieces,button){
@@ -375,19 +423,6 @@ function outfitCard(title,sub,pieces,button){
   t.append(el("h2",null,title),el("div","meta",sub));row.append(t,button);
   const strip=el("div","strip");strip.append(...pieces.map(photo));
   c.append(strip,row);return c;
-}
-function renderOutfits(){
-  const cards=outfits.map(o=>{
-    const pieces=o.items.map(id=>items.find(i=>i.id===id)).filter(Boolean);
-    const del=el("button","btn link","Delete");
-    del.onclick=async()=>{if(del.textContent!=="Tap again to delete"){del.textContent="Tap again to delete";return}
-      try{await store.remove(o);outfits=outfits.filter(x=>x!==o);renderOutfits()}catch(e){del.textContent="Couldn't delete"}};
-    const card=outfitCard(o.name,pieces.map(p=>p.name).join(", "),pieces,del);
-    const rename=el("button","chip","Rename");rename.onclick=()=>openRename(o);
-    card.append(actionRow(rename,...(pieces.length?[shareButton(o.name,pieces)]:[])));
-    return card;
-  });
-  $("outfits").replaceChildren(...(cards.length?cards:[el("p","empty","No saved outfits yet.")]));
 }
 let renaming=null;
 function openRename(outfit){
@@ -780,19 +815,7 @@ async function saveOutfit(name,ids){
   const rec={id:uid(),kind:"outfit",name,items:ids};
   await store.put(rec);outfits.unshift(rec);renderOutfits();
 }
-$("newOutfit").onclick=()=>{
-  if(!ready)return;chosen=new Set();$("oName").value="";$("saveOutfit").textContent="Save outfit";$("saveOutfit").disabled=false;
-  $("builder").replaceChildren(...(items.length?items.map(it=>{const c=itemCard(it,(i,b)=>{chosen.has(i.id)?chosen.delete(i.id):chosen.add(i.id);b.setAttribute("aria-pressed",chosen.has(i.id));paintAdvice()});c.setAttribute("aria-pressed","false");return c}):[el("p","meta","Add some clothes to your closet first.")]));
-  paintAdvice();$("outfitDlg").showModal();
-};
 $("cancelOutfit").onclick=()=>$("outfitDlg").close();
-$("saveOutfit").onclick=async()=>{
-  if(chosen.size<2){$("saveOutfit").textContent="Pick at least 2";return}
-  $("saveOutfit").disabled=true;
-  try{await saveOutfit($("oName").value.trim()||"Outfit "+(outfits.length+1),[...chosen]);$("outfitDlg").close()}
-  catch(e){$("saveOutfit").disabled=false;$("saveOutfit").textContent="Couldn't save, retry"}
-};
-
 /* ---------- suggestions ---------- */
 const key=ids=>[...ids].sort().join();
 const saveds=()=>new Set(outfits.map(o=>key(o.items)));
@@ -844,8 +867,7 @@ $("ai").onclick=async()=>{
 /* ---------- light and dark ---------- */
 const media=matchMedia("(prefers-color-scheme: dark)");
 let saved=null;try{saved=localStorage.getItem("theme")}catch(e){}
-function paint(){const dark=(saved||(media.matches?"dark":"light"))==="dark";document.documentElement.dataset.theme=dark?"dark":"light";$("theme").textContent=dark?"Light":"Dark"}
-$("theme").onclick=()=>{saved=document.documentElement.dataset.theme==="dark"?"light":"dark";try{localStorage.setItem("theme",saved)}catch(e){}paint()};
+function paint(){const dark=(saved||(media.matches?"dark":"light"))==="dark";document.documentElement.dataset.theme=dark?"dark":"light";}
 media.addEventListener("change",paint);paint();
 
 /* ---------- on-phone photo scan (Android app) ---------- */
@@ -1205,57 +1227,6 @@ function boardColumns(set){
     :[of("Outerwear","Top","Accessory"),of("Bottom","Shoes")];
   return columns.filter(col=>col.length);
 }
-async function outfitPicture(title,pieces){
-  const set=[...pieces].sort((a,b)=>ORDER.indexOf(a.cat)-ORDER.indexOf(b.cat));
-  const W=1080,H=1620,INK="#2b2622",SOFT="#8a8078";
-  const c=el("canvas");c.width=W;c.height=H;const x=c.getContext("2d");
-  const paper=x.createLinearGradient(0,0,0,H);paper.addColorStop(0,"#f7f3ee");paper.addColorStop(1,"#efe8df");
-  x.fillStyle=paper;x.fillRect(0,0,W,H);
-  x.textAlign="center";x.textBaseline="alphabetic";x.fillStyle=INK;
-  x.font="italic 500 76px Georgia, serif";x.fillText(title,W/2,132,W-160);
-  x.strokeStyle="#cdc2b6";x.lineWidth=2;x.beginPath();x.moveTo(W/2-60,172);x.lineTo(W/2+60,172);x.stroke();
-  const used=boardColumns(set),top=215,height=1190,gap=28;
-  const wide=used.length>1?[566,426]:[760],starts=used.length>1?[32,622]:[160];
-  let tilt=0;
-  for(let n=0;n<used.length;n++){
-    const total=used[n].reduce((t,p)=>t+(ROOM[p.cat]||1),0),space=height-gap*(used[n].length-1);
-    let y=top;
-    for(const p of used[n]){
-      const slot=space*(ROOM[p.cat]||1)/total,t=trimmed(await loaded(store.src(p)));
-      const small=p.cat==="Accessory"?.6:p.cat==="Shoes"?.82:1;
-      const k=Math.min(wide[n]*small/t.w,slot*(used[n].length===1?.82:1)/t.h),w=t.w*k,h=t.h*k;
-      x.save();x.translate(starts[n]+wide[n]/2,y+slot/2);x.rotate([-2.2,1.6,-1.2,2][tilt++%4]*Math.PI/180);
-      if(t.clear){x.shadowColor="rgba(60,45,30,.24)";x.shadowBlur=28;x.shadowOffsetY=16}
-      else x.globalCompositeOperation="multiply"; /* a white backdrop melts into the paper */
-      x.drawImage(t.art,t.x,t.y,t.w,t.h,-w/2,-h/2,w,h);
-      x.restore();y+=slot+gap;
-    }
-  }
-  /* the outfit's colors, then what's in it */
-  const colors=[...new Set(set.map(p=>p.color).filter(v=>SWATCH[v]&&v!=="Multi"))].slice(0,6);
-  colors.forEach((v,i)=>{x.beginPath();x.arc(W/2+(i-(colors.length-1)/2)*72,1462,26,0,Math.PI*2);x.fillStyle=SWATCH[v];x.fill();x.lineWidth=3;x.strokeStyle="#fff";x.stroke()});
-  x.font="28px Georgia, serif";x.fillStyle=SOFT;
-  const lines=[""];
-  for(const p of set){const last=lines[lines.length-1],next=last?last+"  ·  "+p.name:p.name;
-    if(last&&x.measureText(next).width>W-140)lines.push(p.name);else lines[lines.length-1]=next}
-  if(lines.length>3){lines.length=3;lines[2]+="  …"}
-  lines.forEach((t,i)=>x.fillText(t,W/2,1528+i*38,W-100));
-  return c.toDataURL("image/jpeg",.92);
-}
-function shareButton(title,pieces){
-  const b=el("button","chip","Share");
-  b.onclick=async()=>{
-    b.disabled=true;b.textContent="Making picture…";let ok=true;
-    try{
-      const data=await outfitPicture(title,pieces);
-      if(window.AndroidShare)ok=AndroidShare.image(data.split(",")[1]);
-      else{const a=el("a");a.href=data;a.download="outfit.jpg";a.click()}
-    }catch(e){ok=false}
-    b.disabled=false;b.textContent=ok?"Share":"Couldn't share, retry";
-  };
-  return b;
-}
-
 /* ---------- duplicate warning ---------- */
 function checkDuplicate(){
   const box=$("dupBox"),type=$("fType").value,color=$("fColor").value,brand=$("fBrand").value.trim().toLowerCase();
@@ -1292,8 +1263,8 @@ function renderWishes(){
 }
 
 /* ---------- today's weather (Open-Meteo, no key) ---------- */
-const metric=!/-(US|LR|MM)$/i.test(navigator.language);
-const degrees=f=>Math.round(metric?(f-32)*5/9:f)+(metric?"°C":"°F");
+const metric=()=>{let u=null;try{u=localStorage.getItem("units")}catch(e){}return u?u==="C":!/-(US|LR|MM)$/i.test(navigator.language)};
+const degrees=f=>Math.round(metric()?(f-32)*5/9:f)+(metric()?"°C":"°F");
 const savedPlace=()=>{try{return JSON.parse(localStorage.getItem("place"))}catch(e){return null}};
 const askPlace=text=>{$("weatherNote").textContent=text;$("placeRow").hidden=false};
 const here=()=>new Promise(ok=>{
@@ -1399,10 +1370,12 @@ $("restoreFile").onchange=async e=>{
 };
 
 (async()=>{
+  /* more.js has to be in place before anything is drawn */
+  if(document.readyState==="loading")await new Promise(ok=>addEventListener("DOMContentLoaded",ok,{once:true}));
   try{
     store=await cloudStore()||await localStore();
     await loadAll();
-    ready=true;render();
+    ready=true;render();window.onLoaded?.();
     $("storeNote").textContent=store.cloud?"":store.persists?"Saved only in this browser on this device.":"This browser can't save. Your closet will be lost when you close the page.";
   }catch(e){$("storeNote").textContent="Couldn't load your closet. Close the page and open it again.";return}
   if(window.AndroidScan){sample=phoneScan;$("findGo").hidden=false;window.onShared();return}
@@ -1430,5 +1403,6 @@ if(window.AndroidUpdate){
   AndroidUpdate.check();
 }
 </script>
+<script src="more.js"></script>
 </body>
 </html>

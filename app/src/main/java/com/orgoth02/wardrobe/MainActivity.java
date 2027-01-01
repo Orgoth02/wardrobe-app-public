@@ -83,6 +83,7 @@ public class MainActivity extends Activity {
         backup = new Backup(this, web);
         web.addJavascriptInterface(backup, "AndroidBackup");
         web.addJavascriptInterface(new Share(this), "AndroidShare");
+        web.addJavascriptInterface(new WidgetBridge(this), "AndroidWidget");
 
         final WebViewAssetLoader assets = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
