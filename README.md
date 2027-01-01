@@ -11,3 +11,7 @@ Store photo search, which opens only when you tap it, sends only the item's name
 
 Builds are signed with a private key held in the `SIGNING_KEY` Actions secret. Never commit it.
 Only install APKs from this repository's own Releases page.
+
+## Updates
+
+When a newer release exists, the app shows an Update button. It downloads the APK from this repository and Android asks you to confirm the install. Your closet is kept.

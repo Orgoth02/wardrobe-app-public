@@ -23,6 +23,10 @@ button:active,.btn:active{transform:scale(.95)}
 .btn:disabled{opacity:.45}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .outfit .why{margin:8px 0 0;text-align:left}
+.update{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid rgba(128,128,128,.25);font-size:14px}
+.update[hidden]{display:none}
+.update .btn{flex:none}
+#version{display:block;margin:24px auto 8px}
 </style>
 </head>
 <body>
@@ -47,6 +51,7 @@ button:active,.btn:active{transform:scale(.95)}
 </style>
 <div class="top">My Wardrobe<button id="theme" type="button">Dark</button></div>
 <main>
+<div id="updateBar" class="update" hidden><span id="updateText" aria-live="polite"></span><button class="btn" id="updateGo" type="button">Update</button></div>
 <section id="v-closet">
   <div class="hero">
     <h1>Your closet.</h1>
@@ -58,6 +63,7 @@ button:active,.btn:active{transform:scale(.95)}
   </div>
   <p class="note" id="storeNote">Loading your closet…</p>
   <div class="wrap"><div class="chips" id="catChips"></div><div class="grid" id="closet"></div></div>
+<button class="btn ghost" id="version" type="button" hidden>Check for updates</button>
 </section>
 
 <style>
@@ -1003,6 +1009,26 @@ renderIdeaChips();
   const s=await window.claude?.use?.("sample");
   if(s){const lim=await s.limits().catch(()=>null);$("ai").hidden=false;sample=lim?.images?s:{json:(t,o)=>o?.images?Promise.reject():s.json(t,o)}}
 })();
+
+/* ---------- updates (phone app only) ---------- */
+if(window.AndroidUpdate){
+  let asked=false;
+  const say=(text,button)=>{$("updateBar").hidden=false;$("updateText").textContent=text;$("updateGo").hidden=!button;$("updateGo").textContent=button||""};
+  window.onUpdate=(state,number,build)=>{
+    const v=$("version");v.disabled=false;v.textContent="Check for updates";
+    if(state==="available")say("A new version is ready ("+Math.round(number/1e6)+" MB).","Update");
+    else if(state==="downloading")say("Downloading the update: "+number+"%");
+    else if(state==="allow")say("Turn on \"Allow from this source\", come back, then tap Install.","Install");
+    else if(state==="ready")say("Confirm the update on the Android screen.","Install");
+    else if(state==="failed")say("The update didn't finish. Check your connection.","Retry");
+    else if(asked){if(state==="current"){$("updateBar").hidden=true;v.textContent="You have the latest version (build "+build+")"}else v.textContent="Couldn't check. Tap to try again"}
+    asked=false;
+  };
+  $("updateGo").onclick=()=>{$("updateGo").hidden=true;$("updateText").textContent="Getting the update…";AndroidUpdate.update()};
+  $("version").hidden=false;
+  $("version").onclick=()=>{asked=true;$("version").disabled=true;$("version").textContent="Checking…";AndroidUpdate.check()};
+  AndroidUpdate.check();
+}
 </script>
 </body>
 </html>
