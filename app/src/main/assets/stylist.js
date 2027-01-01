@@ -136,9 +136,9 @@ function liking(pieces,t){
 }
 
 /* Best outfits from a wardrobe. random sets how much repeated taps vary.
-   must: a piece every outfit has to include. Anything marked dirty is left out. */
+   must: a piece every outfit has to include. */
 function suggest(items,{style="Any",weather="Any",skip=new Set(),most=3,random=1.5,must=null,likes=null}={}){
-  const pool=items.filter(i=>i.id!==must?.id&&!i.dirty&&inSeason(i,weather)&&suits(i,style));
+  const pool=items.filter(i=>i.id!==must?.id&&inSeason(i,weather)&&suits(i,style));
   const of=c=>must?.cat===c?[]:pool.filter(i=>i.cat===c);
   const jitter=()=>Math.random()*random,key=a=>idKey(a.map(p=>p.id));
   const bases=[],mine=c=>must?.cat===c?[must]:of(c);

@@ -28,12 +28,10 @@ button:active,.btn:active{transform:scale(.95)}
 .update .btn{flex:none}
 #version{display:block;margin:24px auto 8px}
 .pair{display:flex;gap:8px;margin-top:16px}.pair .btn{flex:1}
-.card.dirty .photo{opacity:.35}
-.card .laundry{color:var(--accent);font-weight:600}
 .backup{margin:32px 16px 0;text-align:center}
 .backup .actions{justify-content:center;flex-wrap:wrap;margin-top:12px}
-#washAll,#forget{display:block;margin:12px auto}
-#washAll[hidden],#forget[hidden]{display:none}
+#forget{display:block;margin:12px auto}
+#forget[hidden]{display:none}
 .rate{display:flex;gap:8px;margin-top:10px}
 .rate .chip[aria-pressed=true]{background:#0071e3;border-color:#0071e3;color:#fff}
 .search{display:block;width:100%;min-height:44px;margin:8px 0;padding:8px 18px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font-size:17px}
@@ -43,9 +41,8 @@ button:active,.btn:active{transform:scale(.95)}
 .advice{list-style:none;padding:0;margin:12px 0 0;font-size:14px;position:sticky;bottom:-20px;background:var(--white)}
 .advice:not(:empty){padding:8px 0}
 .advice li{margin-top:6px}.advice li.bad{color:#c4461b;font-weight:600}
-.worn{margin-top:10px}.worn[aria-pressed=true]{background:#0071e3;border-color:#0071e3;color:#fff}
-#logDlg h3,#packDlg h3{margin:18px 0 6px;font-size:17px}
-#logBody p,#packBody li{font-size:14px;margin:4px 0}
+#packDlg h3{margin:18px 0 6px;font-size:17px}
+#packBody li{font-size:14px;margin:4px 0}
 #packBody ul{list-style:none;padding:0}
 #packBody label{display:flex;gap:10px;align-items:center;min-height:36px}
 .rate{flex-wrap:wrap;align-items:center}
@@ -94,10 +91,9 @@ button:active,.btn:active{transform:scale(.95)}
     <p class="meta" id="shareHint" hidden>You can also share a picture to My Wardrobe from your gallery or browser.</p>
   </div>
   <p class="note" id="storeNote">Loading your closet…</p>
-  <div class="wrap"><button class="btn ghost" id="washAll" type="button" hidden></button>
+  <div class="wrap">
 <input class="search" id="search" type="search" placeholder="Search: navy jacket" aria-label="Search your closet" autocomplete="off">
 <div class="chips" id="catChips"></div><div class="grid" id="closet"></div></div>
-<div class="actions center"><button class="btn ghost" id="logGo" type="button">Wear log</button></div>
 <div class="backup">
   <h2>Backup</h2>
   <p class="meta">Save your closet to a file, so a lost phone or an uninstall doesn't wipe it.</p>
@@ -239,11 +235,6 @@ dt{font-size:13px;color:var(--muted)}
   <div class="found" id="findGrid"></div>
   <div class="end"><button class="btn ghost" id="findClose" type="button">Close</button></div>
 </dialog>
-<dialog id="logDlg">
-  <h2>Wear log</h2>
-  <div id="logBody"></div>
-  <div class="end"><button class="btn" id="logClose">Close</button></div>
-</dialog>
 <dialog id="packDlg">
   <h2>Pack for a trip</h2>
   <label class="field">Days<input id="pDays" type="number" min="1" max="14" value="3" inputmode="numeric"></label>
@@ -258,8 +249,7 @@ dt{font-size:13px;color:var(--muted)}
   <h2 id="vName"></h2><p id="vBrand"></p><p class="meta" id="vAbout" style="text-align:center;margin-top:8px"></p>
   <dl id="vInfo"></dl>
   <button type="button" class="btn ghost" id="vFav" style="width:100%;margin-top:16px"></button>
-  <button type="button" class="btn ghost" id="vWore" style="width:100%;margin-top:16px"></button>
-  <div class="pair"><button type="button" class="btn" id="vStyle">Style this</button><button type="button" class="btn ghost" id="vWash"></button></div>
+  <div class="pair"><button type="button" class="btn" id="vStyle">Style this</button></div>
   <button type="button" class="btn ghost" id="vFind" style="width:100%;margin-top:16px">Replace with a store photo</button>
   <div class="end"><button class="btn ghost" id="vClose">Close</button><button class="btn" id="vEdit">Edit</button></div>
 </dialog>
@@ -365,15 +355,13 @@ function chips(box,values,current,pick){
   box.replaceChildren(...values.map(v=>{const b=el("button","chip",v);b.setAttribute("aria-pressed",v===current);b.onclick=()=>pick(v);return b}));
 }
 function itemCard(it,onClick){
-  const b=el("button","card");b.append(photo(it),el("div","name",it.name),el("div","meta",[it.type||it.cat,it.brand,it.size].filter(Boolean).join(" · ")),Object.assign(el("div","meta"),{}));b.lastChild.append(colorLine(it.color));if(it.fav)b.querySelector(".name").prepend(el("span","star","★ "));if(it.dirty){b.classList.add("dirty");b.append(el("div","meta laundry","In the laundry"))}b.onclick=()=>onClick(it,b);return b;
+  const b=el("button","card");b.append(photo(it),el("div","name",it.name),el("div","meta",[it.type||it.cat,it.brand,it.size].filter(Boolean).join(" · ")),Object.assign(el("div","meta"),{}));b.lastChild.append(colorLine(it.color));if(it.fav)b.querySelector(".name").prepend(el("span","star","★ "));b.onclick=()=>onClick(it,b);return b;
 }
 function renderCloset(){
   chips($("catChips"),["All","★ Favorites",...CATS],filter,v=>{filter=v;renderCloset()});
   const shown=items.filter(i=>(filter==="All"||(filter==="★ Favorites"?i.fav:i.cat===filter))&&matches(i,$("search").value));
   $("closet").replaceChildren(...(shown.length?shown.map(i=>itemCard(i,viewItem)):[el("p","empty",items.length?($("search").value.trim()?"Nothing matches that search.":filter==="★ Favorites"?"No favorites yet. Tap a piece, then Add to favorites.":"Nothing of this type yet."):"Your closet is empty. Lay an item on a plain surface and take a photo.")]));
   $("closet").style.display=shown.length?"":"block";
-  const dirty=items.filter(i=>i.dirty).length;
-  $("washAll").hidden=!dirty;$("washAll").textContent=dirty===1?"Laundry done: mark 1 piece clean":"Laundry done: mark "+dirty+" pieces clean";
 }
 function outfitCard(title,sub,pieces,button){
   const c=el("div","outfit"),row=el("div","row"),t=el("div");
@@ -387,9 +375,8 @@ function renderOutfits(){
     const del=el("button","btn link","Delete");
     del.onclick=async()=>{if(del.textContent!=="Tap again to delete"){del.textContent="Tap again to delete";return}
       try{await store.remove(o);outfits=outfits.filter(x=>x!==o);renderOutfits()}catch(e){del.textContent="Couldn't delete"}};
-    const card=outfitCard(o.name,pieces.map(p=>p.name).join(", "),pieces,del),wash=pieces.filter(p=>p.dirty);
-    if(wash.length)card.append(el("p","note why","In the laundry: "+wash.map(p=>p.name).join(", ")));
-    if(pieces.length)card.append(actionRow(woreButton(pieces),shareButton(o.name,pieces)));
+    const card=outfitCard(o.name,pieces.map(p=>p.name).join(", "),pieces,del);
+    if(pieces.length)card.append(actionRow(shareButton(o.name,pieces)));
     return card;
   });
   $("outfits").replaceChildren(...(cards.length?cards:[el("p","empty","No saved outfits yet.")]));
@@ -594,13 +581,9 @@ function viewItem(it){
   const uses=outfits.filter(o=>o.items.includes(it.id)).length;
   $("vInfo").replaceChildren(...[["Size",it.size||"Not set"],["Color",colorLine(it.color)],["Material",it.material||"Not set"],["Type",it.type||it.cat],["Style",it.style],["Weather",it.season],["Saved outfits",uses]].map(([k,v])=>{const d=el("div");const dd=el("dd");dd.append(v instanceof Node?v:String(v));d.append(el("dt",null,k),dd);return d}));
   $("vEdit").onclick=()=>{$("viewDlg").close();openItem(it)};
-  const wash=()=>{$("vWash").textContent=it.dirty?"It's clean again":"Put in laundry"};wash();
-  $("vWash").onclick=async()=>{it.dirty=!it.dirty;try{await store.put(it)}catch(e){it.dirty=!it.dirty}wash();render();$("ideas").replaceChildren();$("ideaNote").textContent=""};
   $("vStyle").onclick=()=>styleThis(it);
   const star=()=>{$("vFav").textContent=it.fav?"★ In favorites (tap to remove)":"☆ Add to favorites"};star();
   $("vFav").onclick=async()=>{it.fav=!it.fav;try{await store.put(it)}catch(e){it.fav=!it.fav}star();render()};
-  const worn=()=>{const n=(it.worn||[]).length;$("vWore").textContent=(wornToday([it])?"Worn today (tap to undo)":"I wore this today")+(n?" · "+n+(n===1?" time":" times"):"")};worn();
-  $("vWore").onclick=async()=>{await toggleWorn([it]);worn()};
   $("viewDlg").showModal();
 }
 $("vClose").onclick=()=>$("viewDlg").close();
@@ -817,7 +800,7 @@ function showIdeas(list){
     const card=outfitCard(o.title||"Look "+(n+1),o.p.map(i=>i.name).join(", "),o.p,save);
     if(o.why)card.append(el("p","note why",o.why));
     rateRow(o.p,card);
-    card.append(actionRow(woreButton(o.p),shareButton(o.title||"Outfit idea",o.p)));
+    card.append(actionRow(shareButton(o.title||"Outfit idea",o.p)));
     return card;
   }));
 }
@@ -826,7 +809,7 @@ $("suggest").onclick=()=>{
   $("ideaNote").textContent=list.length?"":"Nothing in your closet makes a good outfit for these choices. It takes a top and a bottom, or a dress, with colors and dressiness that work together.";
 };
 $("ai").onclick=async()=>{
-  const pool=items.filter(i=>!i.dirty&&Stylist.suits(i,wantStyle));
+  const pool=items.filter(i=>Stylist.suits(i,wantStyle));
   if(pool.length<2){$("ideaNote").textContent="Add a few more items first.";return}
   $("ai").disabled=true;$("ideaNote").textContent="Styling…";$("ideas").replaceChildren();
   try{
@@ -1002,7 +985,6 @@ function productsFor(type,who,level,owned){
 }
 /* Outfits around one new piece, or from the closet alone, using as many different clothes as possible. */
 function looks(piece,owned,most=3){
-  owned=owned.filter(i=>!i.dirty);
   const of=c=>owned.filter(i=>i.cat===c),used=new Map(),out=[];
   const fitsWith=(set,i)=>set.every(p=>!Stylist.clash(p,i));
   const colorScore=set=>Stylist.color(set).score;
@@ -1119,7 +1101,7 @@ const ALSO={Top:"tops",Bottom:"bottoms",Outerwear:"jacket coat outerwear",Shoes:
 function matches(it,query){
   const words=query.toLowerCase().split(/\s+/).filter(Boolean);if(!words.length)return true;
   const type=(it.type||"").toLowerCase();
-  const text=" "+[it.name,it.type,it.cat,ALSO[it.cat],PANTS.includes(type)?"pants trousers":"",it.color,it.brand,it.size,it.material,it.style,it.season,it.details,it.dirty?"laundry dirty":""].join(" ").toLowerCase().replace(/[^a-z0-9]+/g," ")+" ";
+  const text=" "+[it.name,it.type,it.cat,ALSO[it.cat],PANTS.includes(type)?"pants trousers":"",it.color,it.brand,it.size,it.material,it.style,it.season,it.details].join(" ").toLowerCase().replace(/[^a-z0-9]+/g," ")+" ";
   return words.every(w=>{const forms=[w,w.replace(/es$/,""),w.replace(/s$/,"")].filter(f=>f.length>1||f===w);
     return forms.some(f=>f.length<4?text.includes(" "+f+" "):text.includes(" "+f))});
 }
@@ -1244,45 +1226,6 @@ function renderWishes(){
     text.append(el("h3",null,w.title),el("div","meta",w.type),actionRow(see,drop));box.append(text);return box}));
 }
 
-/* ---------- wear log ---------- */
-const day=(back=0)=>{const d=new Date();d.setDate(d.getDate()-back);return d.toLocaleDateString("en-CA")};
-const wornToday=pieces=>pieces.every(p=>(p.worn||[]).includes(day()));
-async function toggleWorn(pieces){
-  const today=day(),undo=wornToday(pieces);
-  for(const p of pieces){
-    const it=items.find(i=>i.id===p.id);if(!it)continue;
-    const old=it.worn||[];
-    it.worn=undo?old.filter(d=>d!==today):old.includes(today)?old:[...old,today].slice(-365);
-    try{await store.put(it)}catch(e){it.worn=old}
-  }
-  document.querySelectorAll(".worn").forEach(b=>b.paint());
-}
-function woreButton(pieces){
-  const b=el("button","chip worn");
-  b.paint=()=>{const on=wornToday(pieces);b.textContent=on?"Worn today":"Wore this today";b.setAttribute("aria-pressed",on)};
-  b.onclick=async()=>{b.disabled=true;await toggleWorn(pieces);b.disabled=false};b.paint();return b;
-}
-$("logGo").onclick=()=>{
-  if(!ready)return;
-  const body=$("logBody"),section=(title,lines,empty)=>body.append(el("h3",null,title),...(lines.length?lines:[empty]).map(t=>el("p",null,t)));
-  body.replaceChildren();
-  const logged=items.filter(i=>i.worn?.length),times=n=>n===1?"once":n+" times";
-  if(!logged.length)body.append(el("p",null,"Nothing logged yet. Tap \"I wore this today\" on a piece, or \"Wore this today\" on an outfit."));
-  else{
-    const first=logged.flatMap(i=>i.worn).sort()[0];
-    section("Most worn",[...logged].sort((a,b)=>b.worn.length-a.worn.length).slice(0,5).map(i=>i.name+": "+times(i.worn.length)),"");
-    const since=day(13),recent=items.map(i=>({i,n:(i.worn||[]).filter(d=>d>=since).length})).filter(x=>x.n>=3).sort((a,b)=>b.n-a.n);
-    section("Repeated in the last two weeks",recent.map(x=>x.i.name+": "+times(x.n)),"No piece three times or more.");
-    const old=day(60);
-    if(first<=old)section("Not worn in 60 days",items.filter(i=>!(i.worn||[]).some(d=>d>old)).map(i=>i.name),"You've worn everything.");
-    else{const never=items.filter(i=>!i.worn?.length).map(i=>i.name);section("Not logged yet",never,"You've logged everything.")}
-    const dates=[...new Set(logged.flatMap(i=>i.worn))].sort().reverse().slice(0,7);
-    section("Recent days",dates.map(d=>new Date(d+"T12:00").toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"})+": "+logged.filter(i=>i.worn.includes(d)).map(i=>i.name).join(", ")),"");
-  }
-  $("logDlg").showModal();$("logDlg").scrollTop=0;
-};
-$("logClose").onclick=()=>$("logDlg").close();
-
 /* ---------- today's weather (Open-Meteo, no key) ---------- */
 const metric=!/-(US|LR|MM)$/i.test(navigator.language);
 const degrees=f=>Math.round(metric?(f-32)*5/9:f)+(metric?"°C":"°F");
@@ -1339,14 +1282,13 @@ $("packRun").onclick=()=>{
   const body=$("packBody"),r=Stylist.pack(items,{days,weather:$("pWeather").value,style:$("pStyle").value});
   if(!r){body.replaceChildren(el("p","note","Nothing in your closet makes a good outfit for this trip. Try Any weather or style."));return}
   const checks=el("ul"),plan=el("ul");
-  for(const p of r.pieces){const li=el("li"),label=el("label"),box=el("input");box.type="checkbox";label.append(box,document.createTextNode(p.name+(p.dirty?" (wash first)":"")));li.append(label);checks.append(li)}
+  for(const p of r.pieces){const li=el("li"),label=el("label"),box=el("input");box.type="checkbox";label.append(box,document.createTextNode(p.name));li.append(label);checks.append(li)}
   r.days.forEach((set,n)=>plan.append(el("li",null,"Day "+(n+1)+": "+set.map(p=>p.name).join(", "))));
   body.replaceChildren(el("h3",null,"Pack "+r.pieces.length+(r.pieces.length===1?" piece":" pieces")),checks,el("h3",null,"Day by day"),plan,
     el("p","note",(r.repeats?"Some outfits repeat, because your closet has fewer good combinations than days. ":"")+"Add underwear, sleepwear and accessories yourself."));
 };
 
-/* ---------- laundry, likes and backup ---------- */
-$("washAll").onclick=async()=>{for(const it of items.filter(i=>i.dirty)){it.dirty=false;try{await store.put(it)}catch(e){it.dirty=true}}render()};
+/* ---------- likes and backup ---------- */
 $("forget").onclick=async()=>{
   const b=$("forget");if(b.textContent!=="Tap again to forget"){b.textContent="Tap again to forget";return}
   for(const r of [...ratings]){try{await store.remove(r);ratings=ratings.filter(x=>x!==r)}catch(e){}}
