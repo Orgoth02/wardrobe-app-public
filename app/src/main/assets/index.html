@@ -88,7 +88,6 @@ button:active,.btn:active{transform:scale(.95)}
       <label class="btn ghost">Choose photos<input id="pick" type="file" accept="image/*" multiple hidden></label>
       <button class="btn ghost" id="findGo" type="button" hidden>Search online</button>
     </div>
-    <p class="meta" id="shareHint" hidden>You can also share a picture to My Wardrobe from your gallery or browser.</p>
   </div>
   <p class="note" id="storeNote">Loading your closet…</p>
   <div class="wrap">
@@ -228,6 +227,14 @@ dt{font-size:13px;color:var(--muted)}
   <div class="end"><button class="btn ghost" id="pickCancel">Cancel</button></div>
 </dialog>
 
+<dialog id="renameDlg">
+  <h2>Rename outfit</h2>
+  <form id="renameForm">
+    <label class="field">Name<input id="renameText" maxlength="60" autocomplete="off"></label>
+    <p class="note" id="renameNote" aria-live="polite"></p>
+    <div class="end"><button class="btn ghost" id="renameCancel" type="button">Cancel</button><button class="btn">Save</button></div>
+  </form>
+</dialog>
 <dialog id="findDlg">
   <h2>Search online</h2>
   <form id="findForm"><input class="search" id="findText" type="search" placeholder="Nike black hoodie" aria-label="What is the item?" maxlength="80" autocomplete="off"><button class="btn" id="findRun">Search</button></form>
@@ -376,11 +383,25 @@ function renderOutfits(){
     del.onclick=async()=>{if(del.textContent!=="Tap again to delete"){del.textContent="Tap again to delete";return}
       try{await store.remove(o);outfits=outfits.filter(x=>x!==o);renderOutfits()}catch(e){del.textContent="Couldn't delete"}};
     const card=outfitCard(o.name,pieces.map(p=>p.name).join(", "),pieces,del);
-    if(pieces.length)card.append(actionRow(shareButton(o.name,pieces)));
+    const rename=el("button","chip","Rename");rename.onclick=()=>openRename(o);
+    card.append(actionRow(rename,...(pieces.length?[shareButton(o.name,pieces)]:[])));
     return card;
   });
   $("outfits").replaceChildren(...(cards.length?cards:[el("p","empty","No saved outfits yet.")]));
 }
+let renaming=null;
+function openRename(outfit){
+  renaming=outfit;$("renameText").value=outfit.name;$("renameNote").textContent="";$("renameDlg").showModal();$("renameText").select();
+}
+$("renameCancel").onclick=()=>$("renameDlg").close();
+$("renameForm").onsubmit=async e=>{
+  e.preventDefault();
+  const name=$("renameText").value.trim(),o=renaming,old=o.name;
+  if(!name){$("renameNote").textContent="Type a name first.";return}
+  o.name=name;
+  try{await store.put(o)}catch(err){o.name=old;$("renameNote").textContent="Couldn't save. Try again.";return}
+  $("renameDlg").close();renderOutfits();
+};
 function renderIdeaChips(){
   chips($("styleChips"),STYLES,wantStyle,v=>{wantStyle=v;renderIdeaChips()});
   chips($("seasonChips"),SEASONS,wantSeason,v=>{wantSeason=v;renderIdeaChips()});
@@ -1384,7 +1405,7 @@ $("restoreFile").onchange=async e=>{
     ready=true;render();
     $("storeNote").textContent=store.cloud?"":store.persists?"Saved only in this browser on this device.":"This browser can't save. Your closet will be lost when you close the page.";
   }catch(e){$("storeNote").textContent="Couldn't load your closet. Close the page and open it again.";return}
-  if(window.AndroidScan){sample=phoneScan;$("findGo").hidden=$("shareHint").hidden=false;window.onShared();return}
+  if(window.AndroidScan){sample=phoneScan;$("findGo").hidden=false;window.onShared();return}
   const s=await window.claude?.use?.("sample");
   if(s){const lim=await s.limits().catch(()=>null);$("ai").hidden=false;sample=lim?.images?s:{json:(t,o)=>o?.images?Promise.reject():s.json(t,o)}}
 })();
