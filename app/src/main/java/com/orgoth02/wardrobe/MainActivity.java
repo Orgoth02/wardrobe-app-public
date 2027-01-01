@@ -7,6 +7,8 @@ import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.webkit.GeolocationPermissions;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
@@ -56,6 +58,9 @@ public class MainActivity extends Activity {
     private static final int PICK = 1;
     private static final String HOST = "appassets.androidplatform.net";
     private WebView web;
+    private static final int LOCATE = 3;
+    private GeolocationPermissions.Callback locate;
+    private String locateOrigin;
     private Backup backup;
     private ValueCallback<Uri[]> chooser;
     private Uri shot;
@@ -98,6 +103,19 @@ public class MainActivity extends Activity {
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                if (!HOST.equals(Uri.parse(origin).getHost())) {  // only the app's own page
+                    callback.invoke(origin, false, false);
+                } else if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                    callback.invoke(origin, true, false);
+                } else {
+                    locate = callback;
+                    locateOrigin = origin;
+                    requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATE);
+                }
+            }
+
+            @Override
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (chooser != null) chooser.onReceiveValue(null);
                 chooser = callback;
@@ -124,6 +142,14 @@ public class MainActivity extends Activity {
             }
         });
         web.loadUrl("https://" + HOST + "/assets/index.html");
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != LOCATE || locate == null) return;
+        locate.invoke(locateOrigin, results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED, false);
+        locate = null;
     }
 
     @Override

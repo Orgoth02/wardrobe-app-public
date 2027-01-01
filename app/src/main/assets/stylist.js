@@ -170,5 +170,72 @@ function suggest(items,{style="Any",weather="Any",skip=new Set(),most=3,random=1
   }
   return out;
 }
-root.Stylist={color,styleScore,judge,suggest,taste,liking,suits,season,clash,HUE,LOOK,LEVEL};
+/* Plain advice about pieces the user is putting together themselves. */
+function advise(pieces){
+  if(pieces.length<2)return [];
+  const out=[],loud=pieces.filter(patterned);
+  const c=color(pieces.map(p=>({...p,name:"",type:p.type==="Flannel shirt"?"":p.type,color:p.color==="Multi"?undefined:p.color})));
+  out.push({good:c.score>=0,text:(c.score>=0?"Colors work. ":"Colors clash. ")+c.why+"."});
+  if(loud.length>1)out.push({good:false,text:"Bold patterns compete: "+list(loud.map(p=>p.name))+". Keep one."});
+  const core=pieces.filter(p=>p.cat!=="Accessory").sort((a,b)=>level(a)-level(b));
+  if(core.length>1&&level(core[core.length-1])-level(core[0])>2.4)out.push({good:false,text:"Dressiness is far apart: "+core[0].name+" and "+core[core.length-1].name+"."});
+  const pair=pieces.flatMap((a,i)=>pieces.slice(i+1).map(b=>[a,b])).find(([a,b])=>clash(a,b));
+  if(pair)out.push({good:false,text:"Different weather: "+pair[0].name+" and "+pair[1].name+"."});
+  for(const p of pieces)if(NEEDS[p.type]&&!pieces.some(o=>NEEDS[p.type].includes(o.type)))out.push({good:false,text:"The "+p.type.toLowerCase()+" has nothing to go with yet."});
+  return out;
+}
+
+/* Temperatures are in Fahrenheit. rain is the chance in percent. */
+const forecast=(high,rain)=>({weather:high>=70?"Warm":high<=55?"Cold":"Any",rainy:rain>=50});
+const forRain=items=>items.filter(i=>!["Sandals","Flip-flops","Slippers"].includes(i.type)&&i.material!=="Suede");
+
+/* A small set of pieces that mixes into one outfit per day. */
+function pack(items,{days=3,style="Any",weather="Any"}={}){
+  const pool=items.filter(i=>inSeason(i,weather)&&suits(i,style)),of=c=>pool.filter(i=>i.cat===c);
+  const bases=[];
+  of("Top").forEach(t=>of("Bottom").forEach(b=>bases.push([t,b])));of("Dress").forEach(d=>bases.push([d]));
+  const good=bases.map(b=>({b,j:judge(b,style)})).filter(x=>x.j.ok).sort((a,b)=>b.j.score-a.j.score);
+  if(!good.length)return null;
+  const want={Top:Math.ceil(days*.7),Bottom:Math.max(1,Math.ceil(days/3))};
+  const taken=new Map(),count=c=>[...taken.values()].filter(p=>p.cat===c).length;
+  const combos=()=>good.filter(x=>x.b.every(p=>taken.has(p.id)));
+  good[0].b.forEach(p=>taken.set(p.id,p));
+  while(combos().length<days){
+    /* the addition that unlocks the most outfits for each piece carried */
+    let best=null,worth=0;
+    for(const x of good){
+      const add=x.b.filter(p=>!taken.has(p.id));if(!add.length)continue;
+      if(add.some(p=>count(p.cat==="Dress"?"Top":p.cat)>=want[p.cat==="Dress"?"Top":p.cat]))continue;
+      add.forEach(p=>taken.set(p.id,p));const gain=combos().length;add.forEach(p=>taken.delete(p.id));
+      const value=(gain-combos().length)/add.length+x.j.score/100;
+      if(value>worth){worth=value;best=add}
+    }
+    if(!best)break;
+    best.forEach(p=>taken.set(p.id,p));
+  }
+  const looks=combos(),works=(i,b)=>judge([...b,i],style).ok;
+  const pick=(cat,n)=>{
+    const left=[...of(cat)],out=[];let open=looks.map(x=>x.b);
+    while(out.length<n&&left.length){
+      left.sort((a,b)=>open.filter(s=>works(b,s)).length-open.filter(s=>works(a,s)).length);
+      const next=left.shift();if(!looks.some(x=>works(next,x.b)))continue;
+      out.push(next);const rest=open.filter(s=>!works(next,s));open=rest.length?rest:looks.map(x=>x.b);
+    }
+    return out;
+  };
+  const shoes=pick("Shoes",days>=4?2:1),coats=weather==="Warm"?[]:pick("Outerwear",1);
+  const used=new Map(),uses=p=>used.get(p.id)||0,plan=[];
+  for(let d=0;d<days;d++){
+    const cost=x=>x.b.reduce((n,p)=>n+uses(p)*(p.cat==="Bottom"?1:3),0)+plan.filter(day=>x.b.every(p=>day.includes(p))).length*5;
+    const set=[...[...looks].sort((a,b)=>cost(a)-cost(b))[0].b];
+    set.forEach(p=>used.set(p.id,uses(p)+1));
+    const shoe=[...shoes].sort((a,b)=>uses(a)-uses(b)).find(i=>works(i,set));
+    if(shoe){set.push(shoe);used.set(shoe.id,uses(shoe)+1)}
+    if(coats[0]&&works(coats[0],set))set.push(coats[0]);
+    plan.push(set);
+  }
+  const packed=new Map();plan.flat().forEach(p=>packed.set(p.id,p));
+  return {pieces:[...packed.values()],days:plan,repeats:looks.length<days};
+}
+root.Stylist={advise,forecast,forRain,pack,color,styleScore,judge,suggest,taste,liking,suits,season,clash,HUE,LOOK,LEVEL};
 })(typeof window==="undefined"?globalThis:window);

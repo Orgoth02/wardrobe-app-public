@@ -36,6 +36,18 @@ button:active,.btn:active{transform:scale(.95)}
 #washAll[hidden],#forget[hidden]{display:none}
 .rate{display:flex;gap:8px;margin-top:10px}
 .rate .chip[aria-pressed=true]{background:#0071e3;border-color:#0071e3;color:#fff}
+.search{display:block;width:100%;min-height:44px;margin:8px 0;padding:8px 18px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font-size:17px}
+.actions.center{justify-content:center;flex-wrap:wrap;margin:12px 0}
+.place{display:flex;gap:8px;align-items:center}.place[hidden]{display:none}.place .btn{flex:none}
+#placeChange{display:block;margin:0 auto 12px}#placeChange[hidden]{display:none}
+.advice{list-style:none;padding:0;margin:12px 0 0;font-size:14px;position:sticky;bottom:-20px;background:var(--white)}
+.advice:not(:empty){padding:8px 0}
+.advice li{margin-top:6px}.advice li.bad{color:#c4461b;font-weight:600}
+.worn{margin-top:10px}.worn[aria-pressed=true]{background:#0071e3;border-color:#0071e3;color:#fff}
+#logDlg h3,#packDlg h3{margin:18px 0 6px;font-size:17px}
+#logBody p,#packBody li{font-size:14px;margin:4px 0}
+#packBody ul{list-style:none;padding:0}
+#packBody label{display:flex;gap:10px;align-items:center;min-height:36px}
 </style>
 </head>
 <body>
@@ -72,7 +84,9 @@ button:active,.btn:active{transform:scale(.95)}
   </div>
   <p class="note" id="storeNote">Loading your closet…</p>
   <div class="wrap"><button class="btn ghost" id="washAll" type="button" hidden></button>
+<input class="search" id="search" type="search" placeholder="Search: navy jacket" aria-label="Search your closet" autocomplete="off">
 <div class="chips" id="catChips"></div><div class="grid" id="closet"></div></div>
+<div class="actions center"><button class="btn ghost" id="logGo" type="button">Wear log</button></div>
 <div class="backup">
   <h2>Backup</h2>
   <p class="meta">Save your closet to a file, so a lost phone or an uninstall doesn't wipe it.</p>
@@ -143,6 +157,10 @@ button:active,.btn:active{transform:scale(.95)}
 <section id="v-ideas" hidden>
   <div class="band"><h1>What to wear.</h1><p>New combinations from your own clothes.</p></div>
   <div class="wrap">
+    <div class="actions center"><button class="btn" id="today" type="button">What should I wear today?</button><button class="btn ghost" id="packGo" type="button">Pack for a trip</button></div>
+    <p class="note" id="weatherNote" aria-live="polite"></p>
+    <div class="place" id="placeRow" hidden><input class="search" id="place" placeholder="Your city" aria-label="Your city" maxlength="60"><button class="btn" id="placeGo" type="button">Use city</button></div>
+    <button class="btn link" id="placeChange" type="button" hidden>Change place</button>
     <div class="meta">Style</div><div class="chips" id="styleChips"></div>
     <div class="meta">Weather</div><div class="chips" id="seasonChips"></div>
     <div class="actions" style="margin:8px 0 20px"><button class="btn" id="suggest">Suggest outfits</button><button class="btn ghost" id="ai" hidden>Ask the AI stylist</button></div>
@@ -202,11 +220,25 @@ dt{font-size:13px;color:var(--muted)}
   <div class="end"><button class="btn ghost" id="pickCancel">Cancel</button></div>
 </dialog>
 
+<dialog id="logDlg">
+  <h2>Wear log</h2>
+  <div id="logBody"></div>
+  <div class="end"><button class="btn" id="logClose">Close</button></div>
+</dialog>
+<dialog id="packDlg">
+  <h2>Pack for a trip</h2>
+  <label class="field">Days<input id="pDays" type="number" min="1" max="14" value="3" inputmode="numeric"></label>
+  <label class="field">Weather<select id="pWeather"></select></label>
+  <label class="field">Style<select id="pStyle"></select></label>
+  <div id="packBody" aria-live="polite"></div>
+  <div class="end"><button class="btn ghost" id="packClose">Close</button><button class="btn" id="packRun">Make my list</button></div>
+</dialog>
 <dialog id="viewDlg">
   <div class="stage"><img id="vPhoto" alt=""></div>
   <div class="chips" id="vViews" style="justify-content:center;margin-top:12px" hidden></div>
   <h2 id="vName"></h2><p id="vBrand"></p><p class="meta" id="vAbout" style="text-align:center;margin-top:8px"></p>
   <dl id="vInfo"></dl>
+  <button type="button" class="btn ghost" id="vWore" style="width:100%;margin-top:16px"></button>
   <div class="pair"><button type="button" class="btn" id="vStyle">Style this</button><button type="button" class="btn ghost" id="vWash"></button></div>
   <button type="button" class="btn ghost" id="vFind" style="width:100%;margin-top:16px">Replace with a store photo</button>
   <div class="end"><button class="btn ghost" id="vClose">Close</button><button class="btn" id="vEdit">Edit</button></div>
@@ -239,6 +271,7 @@ dt{font-size:13px;color:var(--muted)}
   <label class="field">Name<input id="oName" maxlength="60" placeholder="Friday night"></label>
   <p class="meta" style="margin:12px 0 8px">Tap the pieces you want.</p>
   <div class="grid" id="builder"></div>
+  <ul class="advice" id="advice" aria-live="polite"></ul>
   <div class="end"><button class="btn ghost" id="cancelOutfit">Cancel</button><button class="btn" id="saveOutfit">Save outfit</button></div>
 </dialog>
 
@@ -315,8 +348,8 @@ function itemCard(it,onClick){
 }
 function renderCloset(){
   chips($("catChips"),["All",...CATS],filter,v=>{filter=v;renderCloset()});
-  const shown=items.filter(i=>filter==="All"||i.cat===filter);
-  $("closet").replaceChildren(...(shown.length?shown.map(i=>itemCard(i,viewItem)):[el("p","empty",items.length?"Nothing of this type yet.":"Your closet is empty. Lay an item on a plain surface and take a photo.")]));
+  const shown=items.filter(i=>(filter==="All"||i.cat===filter)&&matches(i,$("search").value));
+  $("closet").replaceChildren(...(shown.length?shown.map(i=>itemCard(i,viewItem)):[el("p","empty",items.length?($("search").value.trim()?"Nothing matches that search.":"Nothing of this type yet."):"Your closet is empty. Lay an item on a plain surface and take a photo.")]));
   $("closet").style.display=shown.length?"":"block";
   const dirty=items.filter(i=>i.dirty).length;
   $("washAll").hidden=!dirty;$("washAll").textContent=dirty===1?"Laundry done: mark 1 piece clean":"Laundry done: mark "+dirty+" pieces clean";
@@ -335,6 +368,7 @@ function renderOutfits(){
       try{await store.remove(o);outfits=outfits.filter(x=>x!==o);renderOutfits()}catch(e){del.textContent="Couldn't delete"}};
     const card=outfitCard(o.name,pieces.map(p=>p.name).join(", "),pieces,del),wash=pieces.filter(p=>p.dirty);
     if(wash.length)card.append(el("p","note why","In the laundry: "+wash.map(p=>p.name).join(", ")));
+    if(pieces.length)card.append(woreButton(pieces));
     return card;
   });
   $("outfits").replaceChildren(...(cards.length?cards:[el("p","empty","No saved outfits yet.")]));
@@ -542,6 +576,8 @@ function viewItem(it){
   const wash=()=>{$("vWash").textContent=it.dirty?"It's clean again":"Put in laundry"};wash();
   $("vWash").onclick=async()=>{it.dirty=!it.dirty;try{await store.put(it)}catch(e){it.dirty=!it.dirty}wash();render();$("ideas").replaceChildren();$("ideaNote").textContent=""};
   $("vStyle").onclick=()=>styleThis(it);
+  const worn=()=>{const n=(it.worn||[]).length;$("vWore").textContent=(wornToday([it])?"Worn today (tap to undo)":"I wore this today")+(n?" · "+n+(n===1?" time":" times"):"")};worn();
+  $("vWore").onclick=async()=>{await toggleWorn([it]);worn()};
   $("viewDlg").showModal();
 }
 $("vClose").onclick=()=>$("viewDlg").close();
@@ -717,8 +753,8 @@ async function saveOutfit(name,ids){
 }
 $("newOutfit").onclick=()=>{
   if(!ready)return;chosen=new Set();$("oName").value="";$("saveOutfit").textContent="Save outfit";$("saveOutfit").disabled=false;
-  $("builder").replaceChildren(...(items.length?items.map(it=>{const c=itemCard(it,(i,b)=>{chosen.has(i.id)?chosen.delete(i.id):chosen.add(i.id);b.setAttribute("aria-pressed",chosen.has(i.id))});c.setAttribute("aria-pressed","false");return c}):[el("p","meta","Add some clothes to your closet first.")]));
-  $("outfitDlg").showModal();
+  $("builder").replaceChildren(...(items.length?items.map(it=>{const c=itemCard(it,(i,b)=>{chosen.has(i.id)?chosen.delete(i.id):chosen.add(i.id);b.setAttribute("aria-pressed",chosen.has(i.id));paintAdvice()});c.setAttribute("aria-pressed","false");return c}):[el("p","meta","Add some clothes to your closet first.")]));
+  paintAdvice();$("outfitDlg").showModal();
 };
 $("cancelOutfit").onclick=()=>$("outfitDlg").close();
 $("saveOutfit").onclick=async()=>{
@@ -756,6 +792,7 @@ function showIdeas(list){
     const card=outfitCard(o.title||"Look "+(n+1),o.p.map(i=>i.name).join(", "),o.p,save);
     if(o.why)card.append(el("p","note why",o.why));
     rateRow(o.p,card);
+    card.append(woreButton(o.p));
     return card;
   }));
 }
@@ -1048,6 +1085,123 @@ async function loadAll(){
   items=all.filter(r=>r.kind==="item").map(r=>r.style==="Smart"?{...r,style:"Smart casual"}:r).map(r=>({...r,size:String(r.size||"").replace(/^W(\d\d) L(\d\d)$/,"$1x$2")}));outfits=all.filter(r=>r.kind==="outfit");fitPics=all.filter(r=>r.kind==="fit");
   ratings=all.filter(r=>r.kind==="rating");$("forget").hidden=!ratings.length;
 }
+
+/* ---------- search and color tips ---------- */
+const PANTS=["jeans","chinos","dress pants","cargo pants","sweatpants","leggings"];
+const ALSO={Top:"tops",Bottom:"bottoms",Outerwear:"jacket coat outerwear",Shoes:"shoes footwear",Accessory:"accessories",Dress:"dresses"};
+/* every word typed has to match the start of a word about the piece */
+function matches(it,query){
+  const words=query.toLowerCase().split(/\s+/).filter(Boolean);if(!words.length)return true;
+  const type=(it.type||"").toLowerCase();
+  const text=" "+[it.name,it.type,it.cat,ALSO[it.cat],PANTS.includes(type)?"pants trousers":"",it.color,it.brand,it.size,it.material,it.style,it.season,it.details,it.dirty?"laundry dirty":""].join(" ").toLowerCase().replace(/[^a-z0-9]+/g," ")+" ";
+  return words.every(w=>{const forms=[w,w.replace(/es$/,""),w.replace(/s$/,"")].filter(f=>f.length>1||f===w);
+    return forms.some(f=>f.length<4?text.includes(" "+f+" "):text.includes(" "+f))});
+}
+$("search").oninput=()=>renderCloset();
+function paintAdvice(){
+  $("advice").replaceChildren(...Stylist.advise(items.filter(i=>chosen.has(i.id))).map(a=>el("li",a.good?"":"bad",a.text)));
+}
+
+/* ---------- wear log ---------- */
+const day=(back=0)=>{const d=new Date();d.setDate(d.getDate()-back);return d.toLocaleDateString("en-CA")};
+const wornToday=pieces=>pieces.every(p=>(p.worn||[]).includes(day()));
+async function toggleWorn(pieces){
+  const today=day(),undo=wornToday(pieces);
+  for(const p of pieces){
+    const it=items.find(i=>i.id===p.id);if(!it)continue;
+    const old=it.worn||[];
+    it.worn=undo?old.filter(d=>d!==today):old.includes(today)?old:[...old,today].slice(-365);
+    try{await store.put(it)}catch(e){it.worn=old}
+  }
+  document.querySelectorAll(".worn").forEach(b=>b.paint());
+}
+function woreButton(pieces){
+  const b=el("button","chip worn");
+  b.paint=()=>{const on=wornToday(pieces);b.textContent=on?"Worn today":"Wore this today";b.setAttribute("aria-pressed",on)};
+  b.onclick=async()=>{b.disabled=true;await toggleWorn(pieces);b.disabled=false};b.paint();return b;
+}
+$("logGo").onclick=()=>{
+  if(!ready)return;
+  const body=$("logBody"),section=(title,lines,empty)=>body.append(el("h3",null,title),...(lines.length?lines:[empty]).map(t=>el("p",null,t)));
+  body.replaceChildren();
+  const logged=items.filter(i=>i.worn?.length),times=n=>n===1?"once":n+" times";
+  if(!logged.length)body.append(el("p",null,"Nothing logged yet. Tap \"I wore this today\" on a piece, or \"Wore this today\" on an outfit."));
+  else{
+    const first=logged.flatMap(i=>i.worn).sort()[0];
+    section("Most worn",[...logged].sort((a,b)=>b.worn.length-a.worn.length).slice(0,5).map(i=>i.name+": "+times(i.worn.length)),"");
+    const since=day(13),recent=items.map(i=>({i,n:(i.worn||[]).filter(d=>d>=since).length})).filter(x=>x.n>=3).sort((a,b)=>b.n-a.n);
+    section("Repeated in the last two weeks",recent.map(x=>x.i.name+": "+times(x.n)),"No piece three times or more.");
+    const old=day(60);
+    if(first<=old)section("Not worn in 60 days",items.filter(i=>!(i.worn||[]).some(d=>d>old)).map(i=>i.name),"You've worn everything.");
+    else{const never=items.filter(i=>!i.worn?.length).map(i=>i.name);section("Not logged yet",never,"You've logged everything.")}
+    const dates=[...new Set(logged.flatMap(i=>i.worn))].sort().reverse().slice(0,7);
+    section("Recent days",dates.map(d=>new Date(d+"T12:00").toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"})+": "+logged.filter(i=>i.worn.includes(d)).map(i=>i.name).join(", ")),"");
+  }
+  $("logDlg").showModal();$("logDlg").scrollTop=0;
+};
+$("logClose").onclick=()=>$("logDlg").close();
+
+/* ---------- today's weather (Open-Meteo, no key) ---------- */
+const metric=!/-(US|LR|MM)$/i.test(navigator.language);
+const degrees=f=>Math.round(metric?(f-32)*5/9:f)+(metric?"°C":"°F");
+const savedPlace=()=>{try{return JSON.parse(localStorage.getItem("place"))}catch(e){return null}};
+const askPlace=text=>{$("weatherNote").textContent=text;$("placeRow").hidden=false};
+const here=()=>new Promise(ok=>{
+  if(!navigator.geolocation)return ok(null);
+  /* rounded to about a kilometre; that is plenty for a forecast */
+  navigator.geolocation.getCurrentPosition(p=>ok({lat:+p.coords.latitude.toFixed(2),lon:+p.coords.longitude.toFixed(2),name:"your area"}),()=>ok(null),{timeout:10000,maximumAge:600000});
+});
+const getJson=async url=>{const r=await fetch(url,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw new Error(r.status);return r.json()};
+async function dressForToday(place){
+  $("weatherNote").textContent="Checking the weather…";
+  let high,low,rain;
+  try{
+    const d=(await getJson("https://api.open-meteo.com/v1/forecast?latitude="+place.lat+"&longitude="+place.lon+"&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&temperature_unit=fahrenheit&timezone=auto&forecast_days=1")).daily;
+    high=d.temperature_2m_max[0];low=d.temperature_2m_min[0];rain=d.precipitation_probability_max[0]||0;
+    if(typeof high!=="number"||typeof low!=="number")throw new Error("no forecast");
+  }catch(e){$("weatherNote").textContent="Couldn't get the weather. Check your connection, or choose Warm or Cold below.";return}
+  const f=Stylist.forecast(high,rain);
+  $("placeRow").hidden=true;$("placeChange").hidden=false;
+  wantSeason=f.weather;renderIdeaChips();
+  const list=Stylist.suggest(f.rainy?Stylist.forRain(items):items,{style:wantStyle,weather:f.weather,skip:saveds(),likes:Stylist.taste(ratings)});
+  showIdeas(list);
+  $("weatherNote").textContent="Today in "+place.name+": high "+degrees(high)+", low "+degrees(low)+", "+rain+"% chance of rain. Weather data by Open-Meteo.com.";
+  $("ideaNote").textContent=list.length?"":"Nothing clean in your closet makes a good outfit for today.";
+}
+$("today").onclick=async()=>{
+  if(!ready)return;const b=$("today");b.disabled=true;
+  let place=savedPlace();
+  if(!place){$("weatherNote").textContent="Finding your area…";place=await here()}
+  if(place)await dressForToday(place);else askPlace("Couldn't find your location. Type your city instead.");
+  b.disabled=false;
+};
+$("placeGo").onclick=async()=>{
+  const name=$("place").value.trim();if(!name||!ready)return;
+  $("weatherNote").textContent="Looking up "+name+"…";
+  let found;
+  try{found=(await getJson("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name="+encodeURIComponent(name))).results?.[0]}
+  catch(e){$("weatherNote").textContent="Couldn't look that up. Check your connection.";return}
+  if(!found){$("weatherNote").textContent="I couldn't find that place. Try just the city name.";return}
+  const place={lat:+found.latitude.toFixed(2),lon:+found.longitude.toFixed(2),name:[found.name,found.admin1].filter(Boolean).join(", ")};
+  try{localStorage.setItem("place",JSON.stringify(place))}catch(e){}
+  await dressForToday(place);
+};
+$("placeChange").onclick=()=>{try{localStorage.removeItem("place")}catch(e){}$("placeChange").hidden=true;askPlace("Type a city, or tap the button above to use your location.")};
+
+/* ---------- packing list ---------- */
+for(const [id,list] of [["pWeather",SEASONS],["pStyle",STYLES]])$(id).replaceChildren(...list.map(v=>new Option(v,v)));
+$("packGo").onclick=()=>{if(!ready)return;$("packBody").replaceChildren();$("packDlg").showModal()};
+$("packClose").onclick=()=>$("packDlg").close();
+$("packRun").onclick=()=>{
+  const days=Math.min(14,Math.max(1,parseInt($("pDays").value,10)||3));$("pDays").value=days;
+  const body=$("packBody"),r=Stylist.pack(items,{days,weather:$("pWeather").value,style:$("pStyle").value});
+  if(!r){body.replaceChildren(el("p","note","Nothing in your closet makes a good outfit for this trip. Try Any weather or style."));return}
+  const checks=el("ul"),plan=el("ul");
+  for(const p of r.pieces){const li=el("li"),label=el("label"),box=el("input");box.type="checkbox";label.append(box,document.createTextNode(p.name+(p.dirty?" (wash first)":"")));li.append(label);checks.append(li)}
+  r.days.forEach((set,n)=>plan.append(el("li",null,"Day "+(n+1)+": "+set.map(p=>p.name).join(", "))));
+  body.replaceChildren(el("h3",null,"Pack "+r.pieces.length+(r.pieces.length===1?" piece":" pieces")),checks,el("h3",null,"Day by day"),plan,
+    el("p","note",(r.repeats?"Some outfits repeat, because your closet has fewer good combinations than days. ":"")+"Add underwear, sleepwear and accessories yourself."));
+};
 
 /* ---------- laundry, likes and backup ---------- */
 $("washAll").onclick=async()=>{for(const it of items.filter(i=>i.dirty)){it.dirty=false;try{await store.put(it)}catch(e){it.dirty=true}}render()};

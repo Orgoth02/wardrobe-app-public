@@ -19,3 +19,7 @@ When a newer release exists, the app shows an Update button. It downloads the AP
 ## Backup
 
 Closet tab > Back up my closet saves everything, photos included, to one file. Restore a backup adds it back. The file is not encrypted, so store it somewhere private.
+
+## Weather
+
+"What should I wear today?" sends your approximate location (or the city you type) to [Open-Meteo](https://open-meteo.com) to get the forecast. Weather data by Open-Meteo.com (CC BY 4.0); its free service is for non-commercial use. Location is optional.
