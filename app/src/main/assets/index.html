@@ -27,6 +27,15 @@ button:active,.btn:active{transform:scale(.95)}
 .update[hidden]{display:none}
 .update .btn{flex:none}
 #version{display:block;margin:24px auto 8px}
+.pair{display:flex;gap:8px;margin-top:16px}.pair .btn{flex:1}
+.card.dirty .photo{opacity:.35}
+.card .laundry{color:var(--accent);font-weight:600}
+.backup{margin:32px 16px 0;text-align:center}
+.backup .actions{justify-content:center;flex-wrap:wrap;margin-top:12px}
+#washAll,#forget{display:block;margin:12px auto}
+#washAll[hidden],#forget[hidden]{display:none}
+.rate{display:flex;gap:8px;margin-top:10px}
+.rate .chip[aria-pressed=true]{background:#0071e3;border-color:#0071e3;color:#fff}
 </style>
 </head>
 <body>
@@ -62,7 +71,15 @@ button:active,.btn:active{transform:scale(.95)}
     </div>
   </div>
   <p class="note" id="storeNote">Loading your closet…</p>
-  <div class="wrap"><div class="chips" id="catChips"></div><div class="grid" id="closet"></div></div>
+  <div class="wrap"><button class="btn ghost" id="washAll" type="button" hidden></button>
+<div class="chips" id="catChips"></div><div class="grid" id="closet"></div></div>
+<div class="backup">
+  <h2>Backup</h2>
+  <p class="meta">Save your closet to a file, so a lost phone or an uninstall doesn't wipe it.</p>
+  <div class="actions"><button class="btn ghost" id="backupGo" type="button">Back up my closet</button><button class="btn ghost" id="restoreGo" type="button">Restore a backup</button></div>
+  <input type="file" id="restoreFile" hidden>
+  <p class="note" id="backupNote" aria-live="polite"></p>
+</div>
 <button class="btn ghost" id="version" type="button" hidden>Check for updates</button>
 </section>
 
@@ -131,6 +148,7 @@ button:active,.btn:active{transform:scale(.95)}
     <div class="actions" style="margin:8px 0 20px"><button class="btn" id="suggest">Suggest outfits</button><button class="btn ghost" id="ai" hidden>Ask the AI stylist</button></div>
     <p class="note" id="ideaNote" aria-live="polite"></p>
     <div class="list" id="ideas"></div>
+    <button class="btn link" id="forget" type="button" hidden>Forget my likes and dislikes</button>
   </div>
 </section>
 </main>
@@ -189,6 +207,7 @@ dt{font-size:13px;color:var(--muted)}
   <div class="chips" id="vViews" style="justify-content:center;margin-top:12px" hidden></div>
   <h2 id="vName"></h2><p id="vBrand"></p><p class="meta" id="vAbout" style="text-align:center;margin-top:8px"></p>
   <dl id="vInfo"></dl>
+  <div class="pair"><button type="button" class="btn" id="vStyle">Style this</button><button type="button" class="btn ghost" id="vWash"></button></div>
   <button type="button" class="btn ghost" id="vFind" style="width:100%;margin-top:16px">Replace with a store photo</button>
   <div class="end"><button class="btn ghost" id="vClose">Close</button><button class="btn" id="vEdit">Edit</button></div>
 </dialog>
@@ -260,7 +279,7 @@ const colorLine=color=>{const w=el("span","swatch");w.append(dot(color),document
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
-let items=[], outfits=[], fitPics=[], store=null, sample=null, ready=false;
+let items=[], outfits=[], fitPics=[], ratings=[], store=null, sample=null, ready=false;
 let filter="All", wantStyle="Any", wantSeason="Any";
 
 /* ---------- storage: private account storage, or this browser only ---------- */
@@ -292,13 +311,15 @@ function chips(box,values,current,pick){
   box.replaceChildren(...values.map(v=>{const b=el("button","chip",v);b.setAttribute("aria-pressed",v===current);b.onclick=()=>pick(v);return b}));
 }
 function itemCard(it,onClick){
-  const b=el("button","card");b.append(photo(it),el("div","name",it.name),el("div","meta",[it.type||it.cat,it.brand,it.size].filter(Boolean).join(" · ")),Object.assign(el("div","meta"),{}));b.lastChild.append(colorLine(it.color));b.onclick=()=>onClick(it,b);return b;
+  const b=el("button","card");b.append(photo(it),el("div","name",it.name),el("div","meta",[it.type||it.cat,it.brand,it.size].filter(Boolean).join(" · ")),Object.assign(el("div","meta"),{}));b.lastChild.append(colorLine(it.color));if(it.dirty){b.classList.add("dirty");b.append(el("div","meta laundry","In the laundry"))}b.onclick=()=>onClick(it,b);return b;
 }
 function renderCloset(){
   chips($("catChips"),["All",...CATS],filter,v=>{filter=v;renderCloset()});
   const shown=items.filter(i=>filter==="All"||i.cat===filter);
   $("closet").replaceChildren(...(shown.length?shown.map(i=>itemCard(i,viewItem)):[el("p","empty",items.length?"Nothing of this type yet.":"Your closet is empty. Lay an item on a plain surface and take a photo.")]));
   $("closet").style.display=shown.length?"":"block";
+  const dirty=items.filter(i=>i.dirty).length;
+  $("washAll").hidden=!dirty;$("washAll").textContent=dirty===1?"Laundry done: mark 1 piece clean":"Laundry done: mark "+dirty+" pieces clean";
 }
 function outfitCard(title,sub,pieces,button){
   const c=el("div","outfit"),row=el("div","row"),t=el("div");
@@ -312,7 +333,9 @@ function renderOutfits(){
     const del=el("button","btn link","Delete");
     del.onclick=async()=>{if(del.textContent!=="Tap again to delete"){del.textContent="Tap again to delete";return}
       try{await store.remove(o);outfits=outfits.filter(x=>x!==o);renderOutfits()}catch(e){del.textContent="Couldn't delete"}};
-    return outfitCard(o.name,pieces.map(p=>p.name).join(", "),pieces,del);
+    const card=outfitCard(o.name,pieces.map(p=>p.name).join(", "),pieces,del),wash=pieces.filter(p=>p.dirty);
+    if(wash.length)card.append(el("p","note why","In the laundry: "+wash.map(p=>p.name).join(", ")));
+    return card;
   });
   $("outfits").replaceChildren(...(cards.length?cards:[el("p","empty","No saved outfits yet.")]));
 }
@@ -516,6 +539,9 @@ function viewItem(it){
   const uses=outfits.filter(o=>o.items.includes(it.id)).length;
   $("vInfo").replaceChildren(...[["Size",it.size||"Not set"],["Color",colorLine(it.color)],["Material",it.material||"Not set"],["Type",it.type||it.cat],["Style",it.style],["Weather",it.season],["Saved outfits",uses]].map(([k,v])=>{const d=el("div");const dd=el("dd");dd.append(v instanceof Node?v:String(v));d.append(el("dt",null,k),dd);return d}));
   $("vEdit").onclick=()=>{$("viewDlg").close();openItem(it)};
+  const wash=()=>{$("vWash").textContent=it.dirty?"It's clean again":"Put in laundry"};wash();
+  $("vWash").onclick=async()=>{it.dirty=!it.dirty;try{await store.put(it)}catch(e){it.dirty=!it.dirty}wash();render();$("ideas").replaceChildren();$("ideaNote").textContent=""};
+  $("vStyle").onclick=()=>styleThis(it);
   $("viewDlg").showModal();
 }
 $("vClose").onclick=()=>$("viewDlg").close();
@@ -704,13 +730,32 @@ $("saveOutfit").onclick=async()=>{
 
 /* ---------- suggestions ---------- */
 const key=ids=>[...ids].sort().join();
-const generate=()=>Stylist.suggest(items,{style:wantStyle,weather:wantSeason,skip:new Set(outfits.map(o=>key(o.items)))});
+const saveds=()=>new Set(outfits.map(o=>key(o.items)));
+const generate=()=>Stylist.suggest(items,{style:wantStyle,weather:wantSeason,skip:saveds(),likes:Stylist.taste(ratings)});
+function styleThis(piece){
+  $("viewDlg").close();go("ideas");
+  const list=Stylist.suggest(items,{must:piece,skip:saveds(),likes:Stylist.taste(ratings)});showIdeas(list);
+  $("ideaNote").textContent=list.length?"Outfits with your "+piece.name+".":"I couldn't build a good outfit around your "+piece.name+" from what's clean in your closet.";
+}
+function rateRow(pieces,card){
+  const id="r-"+key(pieces.map(p=>p.id)),row=el("div","rate"),up=el("button","chip","Like"),down=el("button","chip","Dislike"),note=el("p","note why","");
+  const paint=()=>{const v=ratings.find(r=>r.id===id)?.vote;up.setAttribute("aria-pressed",v===1);down.setAttribute("aria-pressed",v===-1);
+    note.textContent=v===1?"Noted. You'll see more pairings like this.":v===-1?"You won't see this outfit again.":""};
+  const vote=async value=>{
+    const old=ratings.find(r=>r.id===id),rec={id,kind:"rating",vote:value,items:pieces.map(p=>p.id),colors:pieces.map(p=>p.color),types:pieces.map(p=>p.type)};
+    try{if(old?.vote===value){await store.remove(old);ratings=ratings.filter(r=>r!==old)}
+      else{await store.put(rec);ratings=[...ratings.filter(r=>r.id!==id),rec]}}catch(e){note.textContent="Couldn't save that. Try again.";return}
+    paint();$("forget").hidden=!ratings.length;
+  };
+  up.onclick=()=>vote(1);down.onclick=()=>vote(-1);row.append(up,down);card.append(row,note);paint();
+}
 function showIdeas(list){
   $("ideas").replaceChildren(...list.map((o,n)=>{
     const save=el("button","btn","Save");
     save.onclick=async()=>{save.disabled=true;try{await saveOutfit(o.title||"Idea "+(outfits.length+1),o.p.map(i=>i.id));save.textContent="Saved"}catch(e){save.disabled=false;save.textContent="Retry"}};
     const card=outfitCard(o.title||"Look "+(n+1),o.p.map(i=>i.name).join(", "),o.p,save);
     if(o.why)card.append(el("p","note why",o.why));
+    rateRow(o.p,card);
     return card;
   }));
 }
@@ -719,7 +764,7 @@ $("suggest").onclick=()=>{
   $("ideaNote").textContent=list.length?"":"Nothing in your closet makes a good outfit for these choices. It takes a top and a bottom, or a dress, with colors and dressiness that work together.";
 };
 $("ai").onclick=async()=>{
-  const pool=items.filter(i=>Stylist.suits(i,wantStyle));
+  const pool=items.filter(i=>!i.dirty&&Stylist.suits(i,wantStyle));
   if(pool.length<2){$("ideaNote").textContent="Add a few more items first.";return}
   $("ai").disabled=true;$("ideaNote").textContent="Styling…";$("ideas").replaceChildren();
   try{
@@ -895,6 +940,7 @@ function productsFor(type,who,level,owned){
 }
 /* Outfits around one new piece, or from the closet alone, using as many different clothes as possible. */
 function looks(piece,owned,most=3){
+  owned=owned.filter(i=>!i.dirty);
   const of=c=>owned.filter(i=>i.cat===c),used=new Map(),out=[];
   const fitsWith=(set,i)=>set.every(p=>!Stylist.clash(p,i));
   const colorScore=set=>Stylist.color(set).score;
@@ -996,12 +1042,62 @@ window.claude?.hot?.snapshot(()=>({tab}));
 window.claude?.hot?.ready?.(d=>d?.tab&&go(d.tab));
 renderIdeaChips();
 
+async function loadAll(){
+  const all=await store.load();
+  all.sort((a,b)=>b.id.localeCompare(a.id));
+  items=all.filter(r=>r.kind==="item").map(r=>r.style==="Smart"?{...r,style:"Smart casual"}:r).map(r=>({...r,size:String(r.size||"").replace(/^W(\d\d) L(\d\d)$/,"$1x$2")}));outfits=all.filter(r=>r.kind==="outfit");fitPics=all.filter(r=>r.kind==="fit");
+  ratings=all.filter(r=>r.kind==="rating");$("forget").hidden=!ratings.length;
+}
+
+/* ---------- laundry, likes and backup ---------- */
+$("washAll").onclick=async()=>{for(const it of items.filter(i=>i.dirty)){it.dirty=false;try{await store.put(it)}catch(e){it.dirty=true}}render()};
+$("forget").onclick=async()=>{
+  const b=$("forget");if(b.textContent!=="Tap again to forget"){b.textContent="Tap again to forget";return}
+  for(const r of [...ratings]){try{await store.remove(r);ratings=ratings.filter(x=>x!==r)}catch(e){}}
+  b.textContent="Forget my likes and dislikes";b.hidden=!ratings.length;$("ideas").replaceChildren();$("ideaNote").textContent="";
+};
+const KINDS=["item","outfit","fit","rating"];
+const backupName=()=>"my-wardrobe-"+new Date().toLocaleDateString("en-CA")+".json";
+/* one record at a time, so a large closet doesn't have to be one giant string */
+async function backupParts(){
+  const all=(await store.load()).filter(r=>KINDS.includes(r.kind));
+  return {count:all.filter(r=>r.kind==="item").length,parts:['{"app":"my-wardrobe","version":1,"records":[',...all.map((r,n)=>(n?",":"")+JSON.stringify(r)),"]}"]};
+}
+$("backupGo").onclick=async()=>{
+  if(!ready)return;$("backupNote").textContent="";
+  if(window.AndroidBackup){AndroidBackup.start(backupName());return}
+  const {parts}=await backupParts(),a=el("a");a.href=URL.createObjectURL(new Blob(parts,{type:"application/json"}));a.download=backupName();a.click();
+};
+window.onBackup=async state=>{
+  const note=$("backupNote");
+  if(state==="cancelled"){note.textContent="";return}
+  if(state!=="write"){note.textContent="Couldn't create the file. Try another folder.";return}
+  note.textContent="Saving…";let ok=false,count=0;
+  try{for(let n=0;!ready&&n<100;n++)await new Promise(r=>setTimeout(r,100));
+    const b=await backupParts();count=b.count;ok=ready&&b.parts.every(p=>AndroidBackup.write(p))}catch(e){}
+  note.textContent=AndroidBackup.finish(ok)?"Backed up "+count+(count===1?" piece.":" pieces.")+" Keep the file somewhere off this phone too.":"The backup didn't finish. Check your free space and try again.";
+};
+/* only accept what this app writes: known kinds, and pictures stored inside the file */
+const picture=v=>v===undefined||(typeof v==="string"&&v.startsWith("data:image/"));
+const strings=v=>Array.isArray(v)&&v.every(x=>typeof x==="string");
+const valid=r=>r&&typeof r.id==="string"&&KINDS.includes(r.kind)&&picture(r.image)&&picture(r.back)&&
+  (r.kind==="item"?!!r.image&&typeof r.name==="string"&&typeof r.cat==="string":r.kind==="fit"?!!r.image:strings(r.items));
+$("restoreGo").onclick=()=>{if(ready)$("restoreFile").click()};
+$("restoreFile").onchange=async e=>{
+  const file=e.target.files[0];e.target.value="";if(!file)return;
+  const note=$("backupNote");note.textContent="Restoring…";
+  let records;
+  try{const data=JSON.parse(await file.text());if(data.app!=="my-wardrobe"||!Array.isArray(data.records))throw 0;records=data.records.filter(valid)}
+  catch(err){note.textContent="That isn't a My Wardrobe backup file.";return}
+  try{for(const r of records)await store.put(r);await loadAll();render();
+    const n=records.filter(r=>r.kind==="item").length;note.textContent="Restored "+n+(n===1?" piece.":" pieces.")}
+  catch(err){await loadAll().catch(()=>{});render();note.textContent="Only part of the backup was restored. Check your free space and try again."}
+};
+
 (async()=>{
   try{
     store=await cloudStore()||await localStore();
-    const all=await store.load();
-    all.sort((a,b)=>b.id.localeCompare(a.id));
-    items=all.filter(r=>r.kind==="item").map(r=>r.style==="Smart"?{...r,style:"Smart casual"}:r).map(r=>({...r,size:String(r.size||"").replace(/^W(\d\d) L(\d\d)$/,"$1x$2")}));outfits=all.filter(r=>r.kind==="outfit");fitPics=all.filter(r=>r.kind==="fit");
+    await loadAll();
     ready=true;render();
     $("storeNote").textContent=store.cloud?"":store.persists?"Saved only in this browser on this device.":"This browser can't save. Your closet will be lost when you close the page.";
   }catch(e){$("storeNote").textContent="Couldn't load your closet. Close the page and open it again.";return}

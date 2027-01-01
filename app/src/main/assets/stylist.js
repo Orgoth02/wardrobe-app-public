@@ -115,18 +115,41 @@ function judge(pieces,style="Any"){
   return {score:c.score+s.score,ok:c.score>=0&&s.spread<=2.4&&wearable(pieces)&&!pieces.some((a,i)=>pieces.slice(i+1).some(b=>clash(a,b))),why:c.why+". "+s.why+"."};
 }
 
-/* Best outfits from a wardrobe. random sets how much repeated taps vary. */
-function suggest(items,{style="Any",weather="Any",skip=new Set(),most=3,random=1.5}={}){
-  const pool=items.filter(i=>inSeason(i,weather)&&suits(i,style)),of=c=>pool.filter(i=>i.cat===c);
-  const jitter=()=>Math.random()*random,key=a=>a.map(p=>p.id).sort().join();
-  const bases=[];of("Top").forEach(t=>of("Bottom").forEach(b=>bases.push([t,b])));of("Dress").forEach(d=>bases.push([d]));
-  const ranked=bases.map(b=>({b,s:judge(b,style).score+jitter()})).sort((a,b)=>b.s-a.s).slice(0,150);
+/* What the user liked and disliked, as a nudge per color pair and type pair. */
+const pairs=(values)=>values.flatMap((a,i)=>values.slice(i+1).map(b=>[a,b].sort().join("+")));
+const idKey=ids=>[...ids].sort().join();
+function taste(ratings){
+  const color={},type={},banned=new Set();
+  for(const r of ratings){
+    for(const k of pairs(r.colors||[]))color[k]=(color[k]||0)+r.vote;
+    for(const k of pairs(r.types||[]))type[k]=(type[k]||0)+r.vote;
+    if(r.vote<0)banned.add(idKey(r.items||[]));
+  }
+  return {color,type,banned};
+}
+function liking(pieces,t){
+  if(!t)return 0;
+  const sum=(map,key)=>pairs(pieces.map(p=>p[key])).reduce((n,k)=>n+(map[k]||0),0);
+  return Math.max(-2.5,Math.min(2.5,sum(t.color,"color")*.4+sum(t.type,"type")*.3));
+}
+
+/* Best outfits from a wardrobe. random sets how much repeated taps vary.
+   must: a piece every outfit has to include. Anything marked dirty is left out. */
+function suggest(items,{style="Any",weather="Any",skip=new Set(),most=3,random=1.5,must=null,likes=null}={}){
+  const pool=items.filter(i=>i.id!==must?.id&&!i.dirty&&inSeason(i,weather)&&suits(i,style));
+  const of=c=>must?.cat===c?[]:pool.filter(i=>i.cat===c);
+  const jitter=()=>Math.random()*random,key=a=>idKey(a.map(p=>p.id));
+  const bases=[],mine=c=>must?.cat===c?[must]:of(c);
+  if(must?.cat!=="Dress")mine("Top").forEach(t=>mine("Bottom").forEach(b=>bases.push([t,b])));
+  if(must?.cat!=="Top"&&must?.cat!=="Bottom")mine("Dress").forEach(d=>bases.push([d]));
+  if(must&&!["Top","Bottom","Dress"].includes(must.cat))bases.forEach(b=>b.push(must));
+  const ranked=bases.map(b=>({b,s:judge(b,style).score+liking(b,likes)+jitter()})).sort((a,b)=>b.s-a.s).slice(0,150);
   const all=[];
   for(const {b} of ranked){
     const set=[...b];
     const add=(cat,need)=>{
       let best=null,top=-Infinity;
-      for(const i of of(cat)){const j=judge([...set,i],style);const s=j.score+jitter()/2;if(j.ok&&s>top){top=s;best=i}}
+      for(const i of of(cat)){const j=judge([...set,i],style);const s=j.score+liking([...set,i],likes)+jitter()/2;if(j.ok&&s>top){top=s;best=i}}
       /* optional pieces must earn their place */
       if(best&&(need||judge([...set,best],style).score>=judge(set,style).score-.5))set.push(best);
     };
@@ -135,16 +158,17 @@ function suggest(items,{style="Any",weather="Any",skip=new Set(),most=3,random=1
     if(weather!=="Warm")add("Outerwear",weather==="Cold"||(!layered&&Math.random()<.2));
     add("Accessory",false);
     const j=judge(set,style);
-    if(j.ok&&!skip.has(key(set)))all.push({p:set,why:j.why,s:j.score+jitter(),base:key(b)});
+    const k=key(set);
+    if(j.ok&&!skip.has(k)&&!likes?.banned.has(k)&&!all.some(o=>o.k===k))all.push({p:set,k,why:j.why,s:j.score+liking(set,likes)+jitter(),base:key(b)});
   }
   /* show different pieces rather than three versions of one outfit */
   const out=[],used=new Map();
   while(out.length<most&&all.length){
-    const value=o=>o.s-o.p.reduce((n,p)=>n+(used.get(p.id)||0)*(p.cat==="Accessory"?.5:1.5),0);
+    const value=o=>o.s-o.p.reduce((n,p)=>n+(p.id===must?.id?0:(used.get(p.id)||0)*(p.cat==="Accessory"?.5:1.5)),0);
     all.sort((a,b)=>value(b)-value(a));
     const next=all.shift();next.p.forEach(p=>used.set(p.id,(used.get(p.id)||0)+1));out.push(next);
   }
   return out;
 }
-root.Stylist={color,styleScore,judge,suggest,suits,season,clash,HUE,LOOK,LEVEL};
+root.Stylist={color,styleScore,judge,suggest,taste,liking,suits,season,clash,HUE,LOOK,LEVEL};
 })(typeof window==="undefined"?globalThis:window);

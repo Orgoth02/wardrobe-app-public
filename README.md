@@ -15,3 +15,7 @@ Only install APKs from this repository's own Releases page.
 ## Updates
 
 When a newer release exists, the app shows an Update button. It downloads the APK from this repository and Android asks you to confirm the install. Your closet is kept.
+
+## Backup
+
+Closet tab > Back up my closet saves everything, photos included, to one file. Restore a backup adds it back. The file is not encrypted, so store it somewhere private.

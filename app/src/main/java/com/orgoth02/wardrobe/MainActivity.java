@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
     private static final int PICK = 1;
     private static final String HOST = "appassets.androidplatform.net";
     private WebView web;
+    private Backup backup;
     private ValueCallback<Uri[]> chooser;
     private Uri shot;
     private static final int SIZE = 224;
@@ -72,6 +73,8 @@ public class MainActivity extends Activity {
         web.getSettings().setDomStorageEnabled(true);
         web.addJavascriptInterface(new Scanner(), "AndroidScan");
         web.addJavascriptInterface(new Updater(this, web), "AndroidUpdate");
+        backup = new Backup(this, web);
+        web.addJavascriptInterface(backup, "AndroidBackup");
 
         final WebViewAssetLoader assets = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
@@ -126,6 +129,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == Backup.REQUEST) {
+            backup.chosen(result, data);
+            return;
+        }
         if (request != PICK || chooser == null) return;
         Uri[] uris = null;
         if (result == RESULT_OK) {
