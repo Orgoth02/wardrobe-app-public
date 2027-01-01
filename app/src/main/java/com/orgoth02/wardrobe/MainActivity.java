@@ -233,7 +233,7 @@ public class MainActivity extends Activity {
 
     /**
      * A separate browser for image results. It gets no bridge to the app and no file access.
-     * Holding a picture saves a copy to the item.
+     * Holding a picture saves a copy to the item, or starts a new piece when the item is "".
      */
     private void showStoreSearch(String itemId, String words) {
         if (isFinishing()) return;
@@ -244,7 +244,8 @@ public class MainActivity extends Activity {
         close.setText("Back to my wardrobe");
         close.setOnClickListener(v -> dialog.dismiss());
         TextView help = new TextView(this);
-        help.setText(itemId == null ? "Tap a picture to see where it is from." : "Press and hold the matching picture to use it as your front or back photo.");
+        help.setText(itemId == null ? "Tap a picture to see where it is from."
+                : itemId.isEmpty() ? "Press and hold a picture to add it to your wardrobe." : "Press and hold the matching picture to use it as your front or back photo.");
         help.setPadding(32, 8, 32, 16);
         WebView results = new WebView(this);
         results.getSettings().setJavaScriptEnabled(true);
@@ -261,7 +262,7 @@ public class MainActivity extends Activity {
             WebView.HitTestResult hit = results.getHitTestResult();
             int type = hit.getType();
             if (type != WebView.HitTestResult.IMAGE_TYPE && type != WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) return false;
-            saveStorePhoto(itemId, hit.getExtra(), dialog);
+            saveStorePhoto(itemId, words, hit.getExtra(), dialog);
             return true;
         });
         column.addView(close);
@@ -330,7 +331,7 @@ public class MainActivity extends Activity {
         }, 1200);
     }
 
-    private void saveStorePhoto(String itemId, String source, Dialog dialog) {
+    private void saveStorePhoto(String itemId, String words, String source, Dialog dialog) {
         worker.execute(() -> {
             try {
                 byte[] bytes;
@@ -355,6 +356,14 @@ public class MainActivity extends Activity {
                 ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
                 sized.compress(Bitmap.CompressFormat.JPEG, 85, jpeg);
                 String encoded = Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP);
+                if (itemId.isEmpty()) {
+                    web.post(() -> {
+                        if (!dialog.isShowing()) return;  // a second hold on the same picture
+                        dialog.dismiss();
+                        web.evaluateJavascript("window.onFoundPhoto('" + encoded + "'," + JSONObject.quote(words) + ")", null);
+                    });
+                    return;
+                }
                 web.post(() -> new AlertDialog.Builder(this)
                         .setTitle("Replace which photo?")
                         .setItems(new String[]{"Front photo", "Back photo"}, (choice, which) -> {
@@ -491,28 +500,10 @@ public class MainActivity extends Activity {
             return next == null ? "" : next;
         }
 
-        /** Downloads one search result picture, so it can be added to the closet. */
+        /** Opens the search so a picture of a new piece can be picked. */
         @JavascriptInterface
-        public void fetchPicture(final int id, final String address) {
-            new Thread(() -> {
-                String answer = "[]";
-                try {
-                    URL url = new URL(address);
-                    String host = url.getHost();
-                    if ("https".equals(url.getProtocol()) && (host.endsWith(".bing.com") || host.endsWith(".bing.net"))) {
-                        HttpURLConnection link = (HttpURLConnection) url.openConnection();
-                        link.setConnectTimeout(10000);
-                        link.setReadTimeout(10000);
-                        try (InputStream in = link.getInputStream()) {
-                            byte[] bytes = readUpTo(in, 8_000_000);
-                            if (bytes != null) answer = new JSONArray().put(Base64.encodeToString(bytes, Base64.NO_WRAP)).toString();
-                        }
-                    }
-                } catch (Exception ignored) {
-                    // answered below with nothing
-                }
-                reply(id, answer);
-            }).start();
+        public void addOnline(final String words) {
+            runOnUiThread(() -> showStoreSearch("", words));
         }
 
         @JavascriptInterface

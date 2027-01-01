@@ -51,9 +51,6 @@ button:active,.btn:active{transform:scale(.95)}
 .dup-row{display:flex;gap:8px;overflow-x:auto;margin:8px 0}.dup-row figure{margin:0;width:84px;flex:none;font-size:12px;text-align:center}.dup-row img{width:84px;height:84px;object-fit:contain}
 .wish{display:flex;gap:12px;align-items:center}.wish>img{width:84px;height:84px;object-fit:cover;border-radius:11px;flex:none}.wish h3{margin:0 0 2px;font-size:17px}
 #findForm{display:flex;gap:8px;align-items:center}#findForm .search{flex:1;min-width:0}
-#findGrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-#findGrid button{padding:0;border:1px solid var(--line);border-radius:11px;background:#fff;overflow:hidden;aspect-ratio:1}
-#findGrid img{width:100%;height:100%;object-fit:contain;display:block}
 </style>
 </head>
 <body>
@@ -287,8 +284,7 @@ dt{font-size:13px;color:var(--muted)}
 <dialog id="findDlg">
   <h2>Search online</h2>
   <form id="findForm"><input class="search" id="findText" type="search" placeholder="Nike black hoodie" aria-label="What is the item?" maxlength="80" autocomplete="off"><button class="btn" id="findRun">Search</button></form>
-  <p class="note" id="findNote" aria-live="polite">Type the brand, color and item. Your words are sent to Bing image search.</p>
-  <div class="found" id="findGrid"></div>
+  <p class="note" id="findNote" aria-live="polite">Type the brand, color and item. A picture search opens in the app. Press and hold the one you want.</p>
   <div class="end"><button class="btn ghost" id="findClose" type="button">Close</button></div>
 </dialog>
 <dialog id="packDlg">
@@ -1284,26 +1280,16 @@ window.onShared=async()=>{
   try{for(let data;(data=AndroidScan.takeShared());)blobs.push(await fromBase64(data))}finally{taking=false}
   if(blobs.length){go("closet");intake(blobs)}
 };
-let findRun=0;
 $("findGo").onclick=()=>{if(!ready){$("storeNote").textContent="Still loading. Try again in a moment.";return}$("findDlg").showModal();$("findText").focus()};
 $("findClose").onclick=()=>$("findDlg").close();
-$("findDlg").addEventListener("close",()=>findRun++);
-$("findForm").onsubmit=async e=>{
+$("findForm").onsubmit=e=>{
   e.preventDefault();
-  const words=$("findText").value.trim(),run=++findRun,note=$("findNote"),grid=$("findGrid");if(!words)return;
-  grid.replaceChildren();note.textContent="Searching…";$("findText").blur();
-  const found=await native("shopPhotos",words);if(run!==findRun)return;
-  note.textContent=found.length?"Tap the one that matches.":"No pictures came through. Check your connection or try other words.";
-  grid.replaceChildren(...found.map(src=>{
-    const b=el("button"),img=el("img");b.type="button";img.src=src;img.alt=words;img.referrerPolicy="no-referrer";img.onerror=()=>b.remove();b.append(img);
-    b.onclick=async()=>{
-      const mine=++findRun;note.textContent="Getting the picture…";
-      const [data]=await native("fetchPicture",src);if(mine!==findRun)return;
-      if(!data){note.textContent="Couldn't get that one. Try another.";return}
-      const blob=await fromBase64(data);blob.hint=words;$("findDlg").close();intake([blob]);
-    };
-    return b;
-  }));
+  const words=$("findText").value.trim();if(!words)return;
+  $("findText").blur();AndroidScan.addOnline(words);
+};
+/* A picture held in the search browser becomes a new piece. */
+window.onFoundPhoto=async(data,words)=>{
+  const blob=await fromBase64(data);blob.hint=words;$("findDlg").close();go("closet");intake([blob]);
 };
 
 /* ---------- share an outfit as one picture ---------- */
