@@ -88,29 +88,23 @@ async function layoutBoard(title,pieces){
     const total=used[n].reduce((t,p)=>t+(ROOM[p.cat]||1),0),space=height-gap*(used[n].length-1);
     let y=top;
     for(const p of used[n]){
-      const slot=space*(ROOM[p.cat]||1)/total,t=trimmed(await loaded(store.src(p)));
+      const slot=space*(ROOM[p.cat]||1)/total,id=p.id,t=trimmed(await loaded(store.src(p)));
       const small=p.cat==="Accessory"?.6:p.cat==="Shoes"?.82:1;
       const k=Math.min(wide[n]*small/t.w,slot*(used[n].length===1?.82:1)/t.h);
-      layers.push({t,x:starts[n]+wide[n]/2,y:y+slot/2,w:t.w*k,h:t.h*k,turn:TILT[layers.length%4]*Math.PI/180});
+      layers.push({id,t,x:starts[n]+wide[n]/2,y:y+slot/2,w:t.w*k,h:t.h*k,turn:TILT[layers.length%4]*Math.PI/180});
       y+=slot+gap;
     }
   }
   return {title,set,layers};
 }
-function drawBoard(canvas,board,name){
+/* the paper and the writing: everything that stays put while pieces move */
+function drawPaper(canvas,board,name){
   const th=THEMES[name],W=canvas.width,H=canvas.height,x=canvas.getContext("2d");
   const paper=x.createLinearGradient(0,0,0,H);paper.addColorStop(0,th.top);paper.addColorStop(1,th.bottom);
   x.fillStyle=paper;x.fillRect(0,0,W,H);
   x.textAlign="center";x.textBaseline="alphabetic";x.fillStyle=th.ink;
   x.font="italic 500 76px Georgia, serif";x.fillText(board.title,W/2,132,W-160);
   x.strokeStyle=th.line;x.lineWidth=2;x.beginPath();x.moveTo(W/2-60,172);x.lineTo(W/2+60,172);x.stroke();
-  for(const l of board.layers){
-    const {t}=l;x.save();x.translate(l.x,l.y);x.rotate(l.turn);
-    if(t.clear){x.shadowColor=th.dark?"rgba(255,255,255,.22)":"rgba(60,45,30,.24)";x.shadowBlur=28;x.shadowOffsetY=th.dark?0:16}
-    else if(!th.dark)x.globalCompositeOperation="multiply"; /* a white backdrop melts into the paper */
-    x.drawImage(t.art,t.x,t.y,t.w,t.h,-l.w/2,-l.h/2,l.w,l.h);
-    x.restore();
-  }
   const colors=[...new Set(board.set.map(p=>p.color).filter(v=>SWATCH[v]&&v!=="Multi"))].slice(0,6);
   colors.forEach((v,i)=>{x.beginPath();x.arc(W/2+(i-(colors.length-1)/2)*72,1462,26,0,Math.PI*2);x.fillStyle=SWATCH[v];x.fill();x.lineWidth=3;x.strokeStyle="#fff";x.stroke()});
   x.font="28px Georgia, serif";x.fillStyle=th.soft;
@@ -120,21 +114,83 @@ function drawBoard(canvas,board,name){
   if(lines.length>3){lines.length=3;lines[2]+="  …"}
   lines.forEach((t,i)=>x.fillText(t,W/2,1528+i*38,W-100));
 }
-async function outfitPicture(title,pieces,name=boardTheme()){
-  const c=el("canvas");c.width=1080;c.height=1620;drawBoard(c,await layoutBoard(title,pieces),name);
-  return c.toDataURL("image/jpeg",.92);
+const PAD=60;
+/* A piece with its shadow, drawn once. Blurring the shadow on every frame is what made dragging slow. */
+function sprite(l,th,moving){
+  const s=l.sprite;
+  if(s&&s.th===th&&(moving||Math.abs(s.w-l.w)<l.w*.02))return s;
+  const c=el("canvas"),{t}=l;c.width=Math.ceil(l.w)+PAD*2;c.height=Math.ceil(l.h)+PAD*2;
+  const x=c.getContext("2d");
+  if(t.clear){x.shadowColor=th.dark?"rgba(255,255,255,.22)":"rgba(60,45,30,.24)";x.shadowBlur=28;x.shadowOffsetY=th.dark?0:16}
+  x.drawImage(t.art,t.x,t.y,t.w,t.h,PAD,PAD,l.w,l.h);
+  return l.sprite={c,th,w:l.w,h:l.h};
 }
-let board=null,boardName="Cream",held=null,boardSource=null;
-const paintBoard=()=>board&&drawBoard($("board"),board,boardName);
-function themeChips(){chips($("boardThemes"),Object.keys(THEMES),boardName,v=>{boardName=v;themeChips();paintBoard()})}
-async function openBoard(title,pieces){
-  boardSource=[title,pieces];boardName=boardTheme();themeChips();board=null;held=null;$("boardNote").textContent="Laying out your board…";
+function drawPiece(x,l,th,moving){
+  const s=sprite(l,th,moving),kx=l.w/s.w,ky=l.h/s.h;
+  x.save();x.translate(l.x,l.y);x.rotate(l.turn);
+  if(!l.t.clear&&!th.dark)x.globalCompositeOperation="multiply"; /* a white backdrop melts into the paper */
+  x.drawImage(s.c,-l.w/2-PAD*kx,-l.h/2-PAD*ky,s.c.width*kx,s.c.height*ky);
+  x.restore();
+}
+function drawBoard(canvas,board,name){
+  drawPaper(canvas,board,name);
+  for(const l of board.layers)drawPiece(canvas.getContext("2d"),l,THEMES[name]);
+}
+/* Put pieces back where they were left. Anything new since then keeps its place on top. */
+function arrange(made,saved){
+  if(!Array.isArray(saved?.pos))return made;
+  const left=new Map(made.layers.map(l=>[l.id,l])),placed=[];
+  for(const v of saved.pos){
+    const l=left.get(v?.id);if(!l||![v.x,v.y,v.s,v.turn].every(Number.isFinite))continue;
+    const k=clamp(v.s,90,1300)/Math.max(l.w,l.h);
+    Object.assign(l,{x:clamp(v.x,0,1080),y:clamp(v.y,0,1620),w:l.w*k,h:l.h*k,turn:v.turn});
+    left.delete(v.id);placed.push(l);
+  }
+  made.layers=[...placed,...left.values()];return made;
+}
+const themeFor=o=>THEMES[o?.board?.theme]?o.board.theme:boardTheme();
+async function outfitPicture(title,pieces,outfit,width=1080){
+  const c=el("canvas");c.width=1080;c.height=1620;drawBoard(c,arrange(await layoutBoard(title,pieces),outfit?.board),themeFor(outfit));
+  if(width===1080)return c.toDataURL("image/jpeg",.92);
+  const small=el("canvas");small.width=width;small.height=width*1.5;small.getContext("2d").drawImage(c,0,0,small.width,small.height);
+  return small.toDataURL("image/jpeg",.88);
+}
+let board=null,boardName="Cream",held=null,boardSource=null,boardId=null,boardRun=0,under=null,frame=0,unsaved=null;
+function paintBoard(){under=null;if(board)drawBoard($("board"),board,boardName)}
+/* While a finger is down, everything else is one flat picture and only the held piece is redrawn. */
+function paintMove(){
+  if(frame)return;
+  frame=requestAnimationFrame(()=>{
+    frame=0;if(!board||!held||!pointers.size)return;
+    if(!under){under=el("canvas");under.width=1080;under.height=1620;drawPaper(under,board,boardName);
+      for(const l of board.layers)if(l!==held)drawPiece(under.getContext("2d"),l,THEMES[boardName])}
+    const x=$("board").getContext("2d");x.drawImage(under,0,0);drawPiece(x,held,THEMES[boardName],true);
+  });
+}
+/* Changes to a saved outfit's board are kept, so the Outfits tab shows the same picture that gets shared. */
+function remember(reset){
+  if(!boardId)return;
+  unsaved={id:boardId,board:reset?null:{theme:boardName,pos:board.layers.map(l=>({id:l.id,x:Math.round(l.x),y:Math.round(l.y),s:Math.round(Math.max(l.w,l.h)),turn:+l.turn.toFixed(3)}))}};
+  clearTimeout(remember.timer);remember.timer=setTimeout(saveBoard,600);
+}
+async function saveBoard(){
+  clearTimeout(remember.timer);const change=unsaved;unsaved=null;
+  const o=change&&outfits.find(x=>x.id===change.id);if(!o)return;
+  const rec={...o};if(change.board)rec.board=change.board;else delete rec.board;
+  try{await store.put(rec);outfits=outfits.map(x=>x.id===rec.id?rec:x);renderOutfits()}
+  catch(e){$("boardNote").textContent="Couldn't save this arrangement."}
+}
+function themeChips(){chips($("boardThemes"),Object.keys(THEMES),boardName,v=>{boardName=v;themeChips();paintBoard();if(board)remember()})}
+async function openBoard(title,pieces,outfit){
+  const run=++boardRun;
+  boardSource=[title,pieces];boardId=outfit?.id||null;boardName=themeFor(outfit);themeChips();board=null;held=null;under=null;pointers.clear();$("boardNote").textContent="Laying out your board…";
   const c=$("board");c.getContext("2d").clearRect(0,0,c.width,c.height);$("boardDlg").showModal();
-  try{board=await layoutBoard(title,pieces);paintBoard();$("boardNote").textContent=""}
+  try{const made=await layoutBoard(title,pieces);if(run!==boardRun)return;board=arrange(made,outfit?.board);paintBoard();$("boardNote").textContent=""}
   catch(e){$("boardNote").textContent="Couldn't draw the board. Close it and try again."}
 }
-function shareButton(title,pieces){
-  const b=el("button","chip","Share");b.onclick=()=>openBoard(title,pieces);return b;
+$("boardDlg").addEventListener("close",()=>{pointers.clear();saveBoard()});
+function shareButton(title,pieces,outfit){
+  const b=el("button","chip","Share");b.onclick=()=>openBoard(title,pieces,outfit);return b;
 }
 /* the piece under a finger, top one first */
 function hit(px,py){
@@ -151,19 +207,22 @@ const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
 function resize(l,k){const side=Math.max(l.w,l.h),to=clamp(side*k,90,1300)/side;l.w*=to;l.h*=to}
 $("board").onpointerdown=e=>{
   if(!board)return;const p=at(e);pointers.set(e.pointerId,p);$("board").setPointerCapture?.(e.pointerId);
-  if(pointers.size===1){held=hit(p.x,p.y);if(held){board.layers=[...board.layers.filter(l=>l!==held),held];paintBoard()}}
+  if(pointers.size===1){held=hit(p.x,p.y);under=null;if(held){board.layers=[...board.layers.filter(l=>l!==held),held];paintMove()}}
 };
 $("board").onpointermove=e=>{
   const was=pointers.get(e.pointerId);if(!was||!held)return;
   const before=pointers.size===2?apart():0,now=at(e);pointers.set(e.pointerId,now);
   if(pointers.size===2&&before>0)resize(held,apart()/before);
   else if(pointers.size===1){held.x=clamp(held.x+now.x-was.x,0,1080);held.y=clamp(held.y+now.y-was.y,0,1620)}
-  paintBoard();
+  held.moved=true;paintMove();
 };
-$("board").onpointerup=$("board").onpointercancel=e=>pointers.delete(e.pointerId);
-const change=fn=>()=>{if(!held){$("boardNote").textContent="Tap a piece first.";return}$("boardNote").textContent="";fn(held);paintBoard()};
+$("board").onpointerup=$("board").onpointercancel=e=>{
+  if(!pointers.delete(e.pointerId)||pointers.size||!held)return;
+  paintBoard();if(held.moved){held.moved=false;remember()}
+};
+const change=fn=>()=>{if(!held){$("boardNote").textContent="Tap a piece first.";return}$("boardNote").textContent="";fn(held);paintBoard();remember()};
 $("bBig").onclick=change(l=>resize(l,1.12));$("bSmall").onclick=change(l=>resize(l,1/1.12));$("bTurn").onclick=change(l=>l.turn+=Math.PI/18);
-$("bReset").onclick=async()=>{if(!boardSource)return;held=null;board=await layoutBoard(...boardSource);paintBoard()};
+$("bReset").onclick=async()=>{if(!boardSource)return;held=null;boardName=boardTheme();themeChips();board=await layoutBoard(...boardSource);paintBoard();remember(true)};
 $("boardClose").onclick=()=>$("boardDlg").close();
 $("boardShare").onclick=()=>{
   if(!board)return;let ok=true;
@@ -304,12 +363,11 @@ async function refreshWidget(force){
   if(!window.AndroidWidget||!ready||widgetBusy||(!force&&!AndroidWidget.placed()))return;
   widgetBusy=true;
   try{
-    const looks=outfits.map(o=>({title:o.name,p:o.items.map(id=>items.find(i=>i.id===id)).filter(Boolean)})).filter(o=>o.p.length).slice(0,4);
+    const looks=outfits.map(o=>({title:o.name,o,p:o.items.map(id=>items.find(i=>i.id===id)).filter(Boolean)})).filter(o=>o.p.length).slice(0,4);
     for(const o of Stylist.suggest(items,{most:7-looks.length,likes:Stylist.taste(ratings)}))looks.push({title:"Outfit idea",p:o.p});
-    const mark=JSON.stringify([boardTheme(),looks.map(o=>[o.title,o.p.map(i=>[i.id,i.name,i.color])])]);
-    const basis=JSON.stringify([boardTheme(),items.map(i=>[i.id,i.name,i.color]),outfits.map(o=>[o.id,o.name,o.items])]);
+    const basis=JSON.stringify([boardTheme(),items.map(i=>[i.id,i.name,i.color]),outfits.map(o=>[o.id,o.name,o.items,o.board])]);
     if(force||setting("widget","")!==basis){
-      let n=0;for(const o of looks){AndroidWidget.put(n,(await outfitPicture(o.title,o.p)).split(",")[1]);n++}
+      let n=0;for(const o of looks){AndroidWidget.put(n,(await outfitPicture(o.title,o.p,o.o)).split(",")[1]);n++}
       AndroidWidget.done(n);keep("widget",basis);
     }
   }catch(e){}finally{widgetBusy=false}
@@ -322,6 +380,21 @@ window.onLoaded=()=>refreshWidget();
 document.addEventListener("visibilitychange",()=>{if(document.hidden)refreshWidget()});
 
 /* ---------- outfits tab, with folders and editing ---------- */
+const pictures=new Map();let drawing=Promise.resolve();
+const seen=new IntersectionObserver(list=>{for(const e of list)if(e.isIntersecting){seen.unobserve(e.target);e.target.draw()}},{rootMargin:"300px"});
+/* drawn only when it scrolls into view, one at a time, and kept until the outfit changes */
+function boardImage(o,pieces){
+  const b=el("button","board-pic"),img=el("img");b.type="button";img.alt=o.name;b.append(img);b.onclick=()=>openBoard(o.name,pieces,o);
+  const mark=JSON.stringify([o.id,o.name,themeFor(o),o.board,pieces.map(p=>[p.id,p.name,p.color,p.image?.length,p.asset])]);
+  if(pictures.has(mark))img.src=pictures.get(mark);
+  else{b.draw=()=>{drawing=drawing.then(async()=>{
+      if(!b.isConnected)return;
+      const data=pictures.get(mark)||await outfitPicture(o.name,pieces,o,540);
+      for(const k of pictures.keys())if(k.startsWith('["'+o.id+'"')&&k!==mark)pictures.delete(k);
+      pictures.set(mark,data);img.src=data;
+    }).catch(()=>{img.alt="Couldn't draw this outfit. Tap to try again."})};seen.observe(b)}
+  return b;
+}
 function renderOutfits(){
   folderChips();
   const cards=outfits.filter(o=>folder==="All"||o.folder===folder).map(o=>{
@@ -330,10 +403,11 @@ function renderOutfits(){
     del.onclick=async()=>{if(del.textContent!=="Tap again to delete"){del.textContent="Tap again to delete";return}
       try{await store.remove(o);outfits=outfits.filter(x=>x!==o);renderOutfits()}catch(e){del.textContent="Couldn't delete"}};
     const card=outfitCard(o.name,pieces.map(p=>p.name).join(", "),pieces,del);
+    if(pieces.length)card.querySelector(".strip").replaceWith(boardImage(o,pieces));
     if(o.folder)card.append(el("p","meta","Folder: "+o.folder));
     const edit=el("button","chip","Edit"),rename=el("button","chip","Rename");
     edit.onclick=()=>openOutfit(o);rename.onclick=()=>openRename(o);
-    card.append(actionRow(edit,rename,...(pieces.length?[shareButton(o.name,pieces)]:[])));
+    card.append(actionRow(edit,rename,...(pieces.length?[shareButton(o.name,pieces,o)]:[])));
     return card;
   });
   $("outfits").replaceChildren(...(cards.length?cards:[el("p","empty","No saved outfits yet.")]));

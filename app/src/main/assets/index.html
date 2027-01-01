@@ -108,6 +108,9 @@ button:active,.btn:active{transform:scale(.95)}
 
 <style>
 .list{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.board-pic{display:block;width:100%;padding:0;border:1px solid var(--line);border-radius:11px;overflow:hidden;aspect-ratio:2/3;background:var(--line);margin-bottom:10px}
+.board-pic img{display:block;width:100%;height:100%}
+.board-pic img:not([src]){visibility:hidden}
 .outfit{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px}
 .strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;margin:12px 0}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
@@ -256,7 +259,7 @@ dt{font-size:13px;color:var(--muted)}
 <dialog id="statsDlg"><h2>Closet stats</h2><div id="statsBody"></div><div class="end"><button class="btn" id="statsClose" type="button">Close</button></div></dialog>
 <dialog id="boardDlg">
   <h2>Fit board</h2>
-  <p class="meta">Drag pieces to move them. Pinch or use the buttons to resize.</p>
+  <p class="meta">Drag pieces to move them. Pinch or use the buttons to resize. Changes to a saved outfit are kept.</p>
   <canvas id="board" width="1080" height="1620" aria-label="Your outfit board"></canvas>
   <div class="chips" id="boardThemes"></div>
   <div class="actions center"><button class="chip" id="bSmall" type="button">Smaller</button><button class="chip" id="bBig" type="button">Bigger</button><button class="chip" id="bTurn" type="button">Rotate</button><button class="chip" id="bReset" type="button">Reset</button></div>
