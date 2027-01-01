@@ -62,6 +62,8 @@ public class MainActivity extends Activity {
     private GeolocationPermissions.Callback locate;
     private String locateOrigin;
     private Backup backup;
+    /** Pictures other apps shared with us, waiting for the page to take them. */
+    private final java.util.Queue<String> shared = new java.util.concurrent.ConcurrentLinkedQueue<>();
     private ValueCallback<Uri[]> chooser;
     private Uri shot;
     private static final int SIZE = 224;
@@ -143,6 +145,57 @@ public class MainActivity extends Activity {
             }
         });
         web.loadUrl("https://" + HOST + "/assets/index.html");
+        takeIn(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        takeIn(intent);
+    }
+
+    /** Reads pictures shared to the app. Only content links from other apps are accepted. */
+    @SuppressWarnings("deprecation")
+    private void takeIn(Intent intent) {
+        if (intent == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        java.util.List<Uri> uris = new java.util.ArrayList<>();
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            uris.add(intent.getParcelableExtra(Intent.EXTRA_STREAM));
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+            java.util.ArrayList<Uri> many = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (many != null) uris.addAll(many);
+        } else {
+            return;
+        }
+        setIntent(new Intent());  // don't add them again if the screen is rebuilt
+        worker.execute(() -> {
+            int taken = 0;
+            for (Uri uri : uris) {
+                // a file: link, or our own provider, could point at this app's private files
+                if (taken >= 20 || uri == null || !"content".equals(uri.getScheme())
+                        || (getPackageName() + ".files").equals(uri.getAuthority())) continue;
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    byte[] bytes = readUpTo(in, 15_000_000);
+                    if (bytes == null) continue;
+                    shared.add(Base64.encodeToString(bytes, Base64.NO_WRAP));
+                    taken++;
+                } catch (Exception ignored) {
+                    // the other app took the picture back; skip it
+                }
+            }
+            if (taken > 0) web.post(() -> web.evaluateJavascript("window.onShared&&window.onShared()", null));
+        });
+    }
+
+    /** The whole stream, or null if it is longer than the limit. */
+    private static byte[] readUpTo(InputStream in, int limit) throws java.io.IOException {
+        ByteArrayOutputStream all = new ByteArrayOutputStream();
+        byte[] buffer = new byte[1 << 16];
+        for (int n; (n = in.read(buffer)) > 0; ) {
+            if (all.size() + n > limit) return null;
+            all.write(buffer, 0, n);
+        }
+        return all.toByteArray();
     }
 
     @Override
@@ -429,6 +482,36 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void shopPhotos(final int id, final String words) {
             runOnUiThread(() -> collectPhotos(words, json -> reply(id, json)));
+        }
+
+        @JavascriptInterface
+        public String takeShared() {
+            String next = shared.poll();
+            return next == null ? "" : next;
+        }
+
+        /** Downloads one search result picture, so it can be added to the closet. */
+        @JavascriptInterface
+        public void fetchPicture(final int id, final String address) {
+            new Thread(() -> {
+                String answer = "[]";
+                try {
+                    URL url = new URL(address);
+                    String host = url.getHost();
+                    if ("https".equals(url.getProtocol()) && (host.endsWith(".bing.com") || host.endsWith(".bing.net"))) {
+                        HttpURLConnection link = (HttpURLConnection) url.openConnection();
+                        link.setConnectTimeout(10000);
+                        link.setReadTimeout(10000);
+                        try (InputStream in = link.getInputStream()) {
+                            byte[] bytes = readUpTo(in, 8_000_000);
+                            if (bytes != null) answer = new JSONArray().put(Base64.encodeToString(bytes, Base64.NO_WRAP)).toString();
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // answered below with nothing
+                }
+                reply(id, answer);
+            }).start();
         }
 
         @JavascriptInterface

@@ -53,6 +53,10 @@ button:active,.btn:active{transform:scale(.95)}
 .dup{margin-top:12px;border:1px solid #c4461b;border-radius:18px;padding:12px}.dup p{margin:0;font-size:14px}.dup p:first-child{font-weight:600;color:#c4461b}
 .dup-row{display:flex;gap:8px;overflow-x:auto;margin:8px 0}.dup-row figure{margin:0;width:84px;flex:none;font-size:12px;text-align:center}.dup-row img{width:84px;height:84px;object-fit:contain}
 .wish{display:flex;gap:12px;align-items:center}.wish>img{width:84px;height:84px;object-fit:cover;border-radius:11px;flex:none}.wish h3{margin:0 0 2px;font-size:17px}
+#findForm{display:flex;gap:8px;align-items:center}#findForm .search{flex:1;min-width:0}
+#findGrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#findGrid button{padding:0;border:1px solid var(--line);border-radius:11px;background:#fff;overflow:hidden;aspect-ratio:1}
+#findGrid img{width:100%;height:100%;object-fit:contain;display:block}
 </style>
 </head>
 <body>
@@ -85,7 +89,9 @@ button:active,.btn:active{transform:scale(.95)}
     <div class="actions">
       <label class="btn">Take photo<input id="cam" type="file" accept="image/*" capture="environment" hidden></label>
       <label class="btn ghost">Choose photos<input id="pick" type="file" accept="image/*" multiple hidden></label>
+      <button class="btn ghost" id="findGo" type="button" hidden>Search online</button>
     </div>
+    <p class="meta" id="shareHint" hidden>You can also share a picture to My Wardrobe from your gallery or browser.</p>
   </div>
   <p class="note" id="storeNote">Loading your closet…</p>
   <div class="wrap"><button class="btn ghost" id="washAll" type="button" hidden></button>
@@ -226,6 +232,13 @@ dt{font-size:13px;color:var(--muted)}
   <div class="end"><button class="btn ghost" id="pickCancel">Cancel</button></div>
 </dialog>
 
+<dialog id="findDlg">
+  <h2>Search online</h2>
+  <form id="findForm"><input class="search" id="findText" type="search" placeholder="Nike black hoodie" aria-label="What is the item?" maxlength="80" autocomplete="off"><button class="btn" id="findRun">Search</button></form>
+  <p class="note" id="findNote" aria-live="polite">Type the brand, color and item. Your words are sent to Bing image search.</p>
+  <div class="found" id="findGrid"></div>
+  <div class="end"><button class="btn ghost" id="findClose" type="button">Close</button></div>
+</dialog>
 <dialog id="logDlg">
   <h2>Wear log</h2>
   <div id="logBody"></div>
@@ -701,6 +714,7 @@ async function nextInQueue(){
     if(cut){cleared=cut.clear;forScan=cut.onWhite;setPhoto(true);if(!touched.has("fColor")){$("fColor").value=cut.color;paintColor()}}
   }
   await recognise(forScan,run);
+  if(run===scanRun&&file.hint)useWords(file.hint);
   if(run===scanRun)checkDuplicate();
   if(run===scanRun&&window.AndroidScan&&!cleared)$("scanNote").textContent+=" The background couldn't be removed from this one.";
 }
@@ -1114,6 +1128,55 @@ function paintAdvice(){
   $("advice").replaceChildren(...Stylist.advise(items.filter(i=>chosen.has(i.id))).map(a=>el("li",a.good?"":"bad",a.text)));
 }
 
+/* ---------- add without taking a photo ---------- */
+/* Words like "Nike black hoodie" fill in the brand, color, type and name. */
+function useWords(text){
+  const plain=v=>" "+v.toLowerCase().replace(/[^a-z0-9]+/g," ").trim()+" ",said=plain(text);
+  const best=list=>[...list].sort((a,b)=>b.length-a.length).find(v=>said.includes(plain(v))||said.includes(plain(v).trimEnd()+"s "));
+  const brand=best(BRANDS),color=best(COLORS),type=best(Object.keys(CATOF));
+  if(brand)$("fBrand").value=brand;
+  if(color)$("fColor").value=color;
+  if(type){$("fType").value=type;[...$("guesses").children].forEach(b=>b.setAttribute("aria-pressed",b.textContent===type))}
+  paintColor();typeChosen();
+  const name=text.trim().replace(/\s+/g," ");$("fName").value=(name.charAt(0).toUpperCase()+name.slice(1)).slice(0,90);touched.add("fName");userTypedName=true;
+  checkDuplicate();
+}
+const fromBase64=async data=>(await fetch("data:image/*;base64,"+data)).blob();
+function intake(blobs){
+  if(!blobs.length)return;
+  const busy=$("itemDlg").open;queue=busy?[...queue,...blobs]:blobs;
+  if(!busy)nextInQueue();
+}
+$("itemDlg").addEventListener("close",()=>{if(queue.length&&!$("itemDlg").open)nextInQueue()});
+let taking=false;
+window.onShared=async()=>{
+  if(!ready||taking||!window.AndroidScan?.takeShared)return;
+  taking=true;const blobs=[];
+  try{for(let data;(data=AndroidScan.takeShared());)blobs.push(await fromBase64(data))}finally{taking=false}
+  if(blobs.length){go("closet");intake(blobs)}
+};
+let findRun=0;
+$("findGo").onclick=()=>{if(!ready){$("storeNote").textContent="Still loading. Try again in a moment.";return}$("findDlg").showModal();$("findText").focus()};
+$("findClose").onclick=()=>$("findDlg").close();
+$("findDlg").addEventListener("close",()=>findRun++);
+$("findForm").onsubmit=async e=>{
+  e.preventDefault();
+  const words=$("findText").value.trim(),run=++findRun,note=$("findNote"),grid=$("findGrid");if(!words)return;
+  grid.replaceChildren();note.textContent="Searching…";$("findText").blur();
+  const found=await native("shopPhotos",words);if(run!==findRun)return;
+  note.textContent=found.length?"Tap the one that matches.":"No pictures came through. Check your connection or try other words.";
+  grid.replaceChildren(...found.map(src=>{
+    const b=el("button"),img=el("img");b.type="button";img.src=src;img.alt=words;img.referrerPolicy="no-referrer";img.onerror=()=>b.remove();b.append(img);
+    b.onclick=async()=>{
+      const mine=++findRun;note.textContent="Getting the picture…";
+      const [data]=await native("fetchPicture",src);if(mine!==findRun)return;
+      if(!data){note.textContent="Couldn't get that one. Try another.";return}
+      const blob=await fromBase64(data);blob.hint=words;$("findDlg").close();intake([blob]);
+    };
+    return b;
+  }));
+};
+
 /* ---------- share an outfit as one picture ---------- */
 const actionRow=(...buttons)=>{const row=el("div","rate");row.append(...buttons);return row};
 const loaded=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=src});
@@ -1335,7 +1398,7 @@ $("restoreFile").onchange=async e=>{
     ready=true;render();
     $("storeNote").textContent=store.cloud?"":store.persists?"Saved only in this browser on this device.":"This browser can't save. Your closet will be lost when you close the page.";
   }catch(e){$("storeNote").textContent="Couldn't load your closet. Close the page and open it again.";return}
-  if(window.AndroidScan){sample=phoneScan;return}
+  if(window.AndroidScan){sample=phoneScan;$("findGo").hidden=$("shareHint").hidden=false;window.onShared();return}
   const s=await window.claude?.use?.("sample");
   if(s){const lim=await s.limits().catch(()=>null);$("ai").hidden=false;sample=lim?.images?s:{json:(t,o)=>o?.images?Promise.reject():s.json(t,o)}}
 })();
