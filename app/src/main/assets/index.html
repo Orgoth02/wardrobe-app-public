@@ -111,6 +111,8 @@ button:active,.btn:active{transform:scale(.95)}
 .board-pic{display:block;width:100%;max-width:250px;padding:0;border:1px solid var(--line);border-radius:11px;overflow:hidden;aspect-ratio:2/3;background:var(--line);margin:0 auto 10px}
 .board-pic img{display:block;width:100%;height:100%}
 .board-pic img:not([src]){visibility:hidden}
+.shops{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
+.unlocks{color:#0071e3;font-weight:600;margin:6px 0}
 .outfit{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px}
 .strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;margin:12px 0}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
@@ -161,6 +163,7 @@ button:active,.btn:active{transform:scale(.95)}
     <div id="wishBox" hidden><h2 style="margin:0 0 8px">Wishlist</h2><div class="list" id="wishes"></div></div>
     <div class="meta">Shop for</div><div class="chips" id="shopFor"></div>
     <div class="meta">Budget</div><div class="chips" id="shopBudget"></div>
+    <div class="meta">Shop searches</div><div class="chips" id="shopSize"></div>
     <div class="chips" id="shopCats" aria-label="Category"></div>
     <p class="note" id="shopNote" aria-live="polite">Photos come from a Bing image search, so this needs internet. Some may be ads.</p>
     <div class="list" id="shop"></div>
@@ -978,6 +981,27 @@ const PAIRS={Top:["Bottom"],Bottom:["Top"],Dress:["Shoes","Outerwear"],Shoes:["T
 const WORDS={Top:"tops",Bottom:"pants or other bottoms",Shoes:"shoes",Outerwear:"jackets or coats"};
 const goesWith=(a,b)=>Stylist.color([{color:a},{color:b}]).score>=2;
 /* Every type and colour the closet doesn't have and you haven't turned down, best first and mixed up by category. */
+/* how much use a closet usually gets out of each kind of thing */
+const WORTH={};
+[[8,"T-shirt,Jeans,Sneakers"],[6,"Sweater,Hoodie,Button-up shirt,Chinos,Ankle boots,Belt"],[4,"Polo shirt,Flannel shirt,Long-sleeve T-shirt,Sweatshirt,Denim jacket,Bomber jacket,Puffer jacket,Wool coat,Leather jacket,Cargo pants,Loafers,Watch,Shorts,Dress shoes,Blazer,Casual dress,Midi skirt"],
+  [-6,"Overalls,Sports jersey,Sun hat,Romper,Formal gown,Sweater vest,Flip-flops,Slippers,Ring,Bracelet,Gloves,Socks,Suit"]].forEach(([n,list])=>list.split(",").forEach(t=>WORTH[t]=n));
+function inSeason(type,month=new Date().getMonth()){
+  const s=Stylist.season({type}),cold=month>=10||month<=2,hot=month>=5&&month<=7;
+  if(cold)return s==="Warm"?-14:s==="Cold"?3:0;
+  return hot?(s==="Cold"?-14:s==="Warm"?3:0):0;
+}
+/* How many outfits the new piece would go into with clothes already owned (counted up to 40). */
+function unlocks(piece,owned){
+  const of=c=>owned.filter(i=>i.cat===c);
+  let bases;
+  if(piece.cat==="Top")bases=of("Bottom").map(b=>[b]);
+  else if(piece.cat==="Bottom")bases=of("Top").map(t=>[t]);
+  else if(piece.cat==="Dress")bases=of("Shoes").map(x=>[x]);
+  else bases=[...of("Top").flatMap(t=>of("Bottom").map(b=>[t,b])),...of("Dress").map(d=>[d])];
+  let n=0;
+  for(const base of bases){if(Stylist.judge([piece,...base]).ok&&++n===40)break}
+  return n;
+}
 function shopIdeas(owned,who){
   if(!owned.length)return[];
   const count=c=>owned.filter(i=>i.cat===c).length;
@@ -993,8 +1017,9 @@ function shopIdeas(owned,who){
       if(same.some(i=>i.color===color)||no.has(hiddenId(type,color)))continue;
       const partners=owned.filter(i=>PAIRS[cat].includes(i.cat)&&goesWith(color,i.color));
       if(!partners.length&&!missing&&cat!=="Dress")continue;
-      const score=Math.min(partners.length,8)+(missing?9:0)+4*lean(kind)-3*same.length-.6*count(cat)-(cat==="Accessory"?3:0)+(who==="Women's"&&only?2:0)-9*nth++;
-      ideas.push({type,color,cat,score,partners,missing});
+      const outfitsMade=unlocks({id:"new",cat,type,color,style:"Any",season:"Any"},owned);
+      const score=Math.min(partners.length,8)*.5+Math.min(outfitsMade,14)*.6+(WORTH[type]||0)+inSeason(type)+(missing?9:0)+4*lean(kind)-3*same.length-.6*count(cat)-(cat==="Accessory"?3:0)+(who==="Women's"&&only?2:0)-9*nth++;
+      ideas.push({type,color,cat,score,partners,missing,outfitsMade});
     }
   }
   ideas.sort((a,b)=>b.score-a.score);
@@ -1004,7 +1029,7 @@ function shopIdeas(owned,who){
     const names=x.partners.slice(0,3).map(i=>i.name),list=names.length>1?names.slice(0,-1).join(", ")+" and "+names.at(-1):names[0];
     const more=x.partners.length-names.length;
     const kind=x.type==="T-shirt"?x.type:x.type.toLowerCase(),color=kind.toLowerCase().startsWith(x.color.toLowerCase())?"":x.color; // not "denim denim jacket"
-    return {type:x.type,color:x.color,cat:x.cat,title:color?color+" "+kind:x.type,
+    return {type:x.type,color:x.color,cat:x.cat,outfits:x.outfitsMade,title:color?color+" "+kind:x.type,
       why:(x.missing?"You don't have any "+WORDS[x.cat]+" yet. ":"")+(list?"Goes with your "+list+(more>0?" and "+more+" more":"")+".":""),
       query:[who==="Anyone"?"":who.toLowerCase(),color.toLowerCase(),x.type.toLowerCase()].filter(Boolean).join(" ")};
   });
@@ -1122,6 +1147,7 @@ function lookRow(set){
 function paintShopChips(){
   const pick=(box,list,current,store,set)=>chips($(box),list,current,v=>{set(v);try{localStorage.setItem(store,v)}catch(e){}paintShopChips();if(shopRun)showShop()});
   pick("shopFor",["Anyone","Men's","Women's"],shopFor,"shopFor",v=>shopFor=v);
+  chips($("shopSize"),["My size","Any size"],useSize,v=>{useSize=v;try{localStorage.setItem("useSize",v)}catch(e){}paintShopChips()});
   pick("shopBudget",["Any price","$","$$","$$$"],budget,"budget",v=>budget=v);
 }
 const browse=q=>window.AndroidScan?.browse?AndroidScan.browse(q):window.open("https://www.bing.com/images/search?q="+encodeURIComponent(q).replace(/%20/g,"+")+"&safeSearch=strict","_blank","noopener")
@@ -1140,24 +1166,46 @@ async function loadPhotos(c,run){
   if(!found.length)strip.append(el("span","meta","No photos came through. Tap See more."));
   else c.fresh.forEach(f=>f.replaceChildren(picture(found[0])));
 }
+/* name, then the address its search words go on the end of */
+const SHOPS=[["Depop","https://www.depop.com/search/?q="],["Vinted","https://www.vinted.com/catalog?search_text="],["eBay","https://www.ebay.com/sch/i.html?_nkw="],
+  ["Poshmark","https://poshmark.com/search?query="],["Mercari","https://www.mercari.com/search/?keyword="],["Amazon","https://www.amazon.com/s?k="]];
+let useSize="My size";try{useSize=localStorage.getItem("useSize")||useSize}catch(e){}
+/* the size this closet has most of, for the same kind of piece */
+function mySize(cat){
+  for(const group of cat==="Outerwear"?["Outerwear","Top"]:cat==="Dress"?["Dress","Top"]:cat==="Accessory"?[]:[cat]){
+    const n=new Map();for(const i of items)if(i.cat===group&&i.size)n.set(i.size,(n.get(i.size)||0)+1);
+    if(n.size)return [...n].sort((a,b)=>b[1]-a[1])[0][0];
+  }
+  return "";
+}
+const sizeWords=(cat,size)=>!size?"":cat==="Bottom"&&/x/.test(size)?size:"size "+size.replace(/^US /,"");
+const openShop=address=>{if(window.AndroidShare?.link)AndroidShare.link(address);else window.open(address,"_blank","noopener")};
+/* words is read at the moment of the tap, so it follows whichever brand is picked */
+function shopLinks(words,cat){
+  const box=el("div","shops");
+  for(const[name,base]of SHOPS){const b=el("button","chip",name);b.type="button";b.onclick=()=>openShop(base+encodeURIComponent([words(),useSize==="My size"?sizeWords(cat,mySize(cat)):""].filter(Boolean).join(" ")));box.append(b)}
+  return box;
+}
 const SHOP_STEP=10,SHOP_CATS={All:"All",Top:"Tops",Bottom:"Bottoms",Shoes:"Shoes",Outerwear:"Jackets",Dress:"Dresses and suits",Accessory:"Accessories"};
 let shopCat="All",shopShown=0,shopList=[],shopLoading=Promise.resolve();
 function shopCard(idea,run){
   const level=budget.startsWith("$")?budget.length:0;
-  const card=el("div","outfit"),name=el("h2"),sub=el("div","meta"),strip=el("div","thumbs"),brands=el("div","chips"),more=el("button","btn ghost","See more");
+  const card=el("div","outfit"),name=el("h2"),sub=el("div","meta"),strip=el("div","thumbs"),brands=el("div","chips"),more=el("button","btn ghost","More photos");
   const c={card,strip,fresh:[]},options=productsFor(idea.type,shopFor,level,items).slice(0,4);
   const choose=p=>{
     c.title=p?p.brand+" "+p.model:idea.title;
     c.query=p?[shopFor==="Anyone"?"":shopFor,p.brand,p.model,idea.title.toLowerCase().includes("denim")?"":idea.color.toLowerCase()].filter(Boolean).join(" "):idea.query;
-    name.textContent=c.title;sub.textContent=p?idea.title+" · "+"$".repeat(p.price):"";
+    name.textContent=c.title;sub.textContent=[p?idea.title:"",p?"$".repeat(p.price):"",mySize(idea.cat)?"Your size: "+mySize(idea.cat):""].filter(Boolean).join(" · ");
     chips(brands,options.map(o=>o.brand+(options.filter(x=>x.brand===o.brand).length>1?" "+o.model:"")),p&&(p.brand+(options.filter(x=>x.brand===p.brand).length>1?" "+p.model:"")),
       v=>{choose(options.find(o=>v===o.brand||v===o.brand+" "+o.model));loadPhotos(c,run)});
   };
   choose(options[0]);more.onclick=()=>browse(c.query);
   card.dataset.idea=idea.title;
-  card.append(name,sub,el("div","meta",idea.why),strip,brands);
+  card.append(name,sub);
+  if(idea.outfits)card.append(el("div","unlocks","Goes into "+(idea.outfits>=40?"40+":idea.outfits)+(idea.outfits===1?" outfit":" outfits")+" with what you own"));
+  card.append(el("div","meta",idea.why),strip,brands,el("div","name","Shop it"),shopLinks(()=>c.query,idea.cat));
   const newPiece={id:"new",fresh:true,name:idea.title,cat:idea.cat,color:idea.color,style:"Any",season:"Any"};
-  const sets=looks(newPiece,items);
+  const sets=looks(newPiece,items,2);
   if(sets.length){
     card.append(el("div","name","Wear it with your stuff"));
     for(const set of sets){const row=lookRow(set);c.fresh.push(row.querySelector(".new > .blank"));card.append(row)}
@@ -1352,7 +1400,7 @@ function renderWishes(){
     if(w.thumb){const img=el("img");img.src=w.thumb;img.alt=w.title;img.referrerPolicy="no-referrer";img.onerror=()=>img.remove();box.append(img)}
     see.onclick=()=>browse(w.query);
     drop.onclick=async()=>{try{await store.remove(w);wishes=wishes.filter(x=>x!==w);renderWishes()}catch(e){drop.textContent="Retry"}};
-    text.append(el("h3",null,w.title),el("div","meta",w.type),actionRow(see,drop));box.append(text);return box}));
+    text.append(el("h3",null,w.title),el("div","meta",w.type),actionRow(see,drop),shopLinks(()=>w.query,CATOF[w.type]));box.append(text);return box}));
 }
 
 /* ---------- today's weather (Open-Meteo, no key) ---------- */
