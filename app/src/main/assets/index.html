@@ -161,6 +161,7 @@ button:active,.btn:active{transform:scale(.95)}
   <div class="hero"><h1>What to buy.</h1><p>Pieces that would go with what you own.</p><button class="btn" id="shopGo">Find suggestions</button></div>
   <div class="wrap">
     <div id="wishBox" hidden><h2 style="margin:0 0 8px">Wishlist</h2><div class="list" id="wishes"></div></div>
+    <label class="field">Style<select id="shopStyle"></select></label>
     <div class="meta">Shop for</div><div class="chips" id="shopFor"></div>
     <div class="meta">Budget</div><div class="chips" id="shopBudget"></div>
     <div class="meta">Shop searches</div><div class="chips" id="shopSize"></div>
@@ -981,56 +982,110 @@ const PAIRS={Top:["Bottom"],Bottom:["Top"],Dress:["Shoes","Outerwear"],Shoes:["T
 const WORDS={Top:"tops",Bottom:"pants or other bottoms",Shoes:"shoes",Outerwear:"jackets or coats"};
 const goesWith=(a,b)=>Stylist.color([{color:a},{color:b}]).score>=2;
 /* Every type and colour the closet doesn't have and you haven't turned down, best first and mixed up by category. */
-/* how much use a closet usually gets out of each kind of thing */
-const WORTH={};
-[[8,"T-shirt,Jeans,Sneakers"],[6,"Sweater,Hoodie,Button-up shirt,Chinos,Ankle boots,Belt"],[4,"Polo shirt,Flannel shirt,Long-sleeve T-shirt,Sweatshirt,Denim jacket,Bomber jacket,Puffer jacket,Wool coat,Leather jacket,Cargo pants,Loafers,Watch,Shorts,Dress shoes,Blazer,Casual dress,Midi skirt"],
-  [-6,"Overalls,Sports jersey,Sun hat,Romper,Formal gown,Sweater vest,Flip-flops,Slippers,Ring,Bracelet,Gloves,Socks,Suit"]].forEach(([n,list])=>list.split(",").forEach(t=>WORTH[t]=n));
-function inSeason(type,month=new Date().getMonth()){
-  const s=Stylist.season({type}),cold=month>=10||month<=2,hot=month>=5&&month<=7;
-  if(cold)return s==="Warm"?-14:s==="Cold"?3:0;
-  return hot?(s==="Cold"?-14:s==="Warm"?3:0):0;
+/* ---------- what to buy ----------
+   A suggestion has to earn its place: it must suit how this closet dresses, and it must make complete outfits
+   with pieces already in it. Those outfits are the ones shown on the card. */
+let shopStyle="Auto";try{shopStyle=localStorage.getItem("shopStyle")||"Auto"}catch(e){}
+const levelOf=type=>Stylist.LEVEL[type]??2.5;
+/* the styles this closet leans towards, strongest first */
+function closetStyles(owned){
+  const core=owned.filter(i=>i.cat!=="Accessory");
+  return Object.entries(Stylist.LOOK).filter(([name])=>name!=="Lounge"&&name!=="Formal").map(([name,l])=>{
+    let n=0;
+    for(const i of core){const v=levelOf(i.type);
+      if(l.types.includes(i.type)&&v>=l.lo-1&&v<=l.hi+1)n+=1+(l.colors.includes(i.color)?.5:0);
+      if(i.style===name)n+=.75}
+    return [name,n/Math.sqrt(l.types.length)]; /* a style that lists everything shouldn't win by default */
+  }).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,3).map(x=>x[0]);
 }
-/* How many outfits the new piece would go into with clothes already owned (counted up to 40). */
-function unlocks(piece,owned){
-  const of=c=>owned.filter(i=>i.cat===c);
-  let bases;
-  if(piece.cat==="Top")bases=of("Bottom").map(b=>[b]);
-  else if(piece.cat==="Bottom")bases=of("Top").map(t=>[t]);
-  else if(piece.cat==="Dress")bases=of("Shoes").map(x=>[x]);
-  else bases=[...of("Top").flatMap(t=>of("Bottom").map(b=>[t,b])),...of("Dress").map(d=>[d])];
-  let n=0;
-  for(const base of bases){if(Stylist.judge([piece,...base]).ok&&++n===40)break}
-  return n;
+const ALIKE=[["Hoodie","Zip-up hoodie","Sweatshirt"],["Sneakers","High-top sneakers","Running shoes"],["Ankle boots","Work boots","Tall boots"],["Loafers","Dress shoes"],
+  ["Puffer jacket","Parka"],["Wool coat","Trench coat"],["Jeans","Denim shorts"],["Chinos","Dress pants"],["T-shirt","Long-sleeve T-shirt"],["Sweater","Turtleneck","Cardigan"]];
+const alike=type=>ALIKE.find(g=>g.includes(type))||[type];
+function inSeason(type,month=new Date().getMonth()){
+  const w=Stylist.season({type});
+  return !((w==="Warm"&&(month>=10||month<=2))||(w==="Cold"&&month>=5&&month<=7));
+}
+/* Complete outfits built around the new piece. Every one has to pass on color and on how dressed up it is. */
+function outfitsWith(piece,pool,style){
+  const need={Top:["Bottom","Shoes"],Bottom:["Top","Shoes"],Dress:["Shoes"],Shoes:["Top","Bottom"],Outerwear:["Top","Bottom","Shoes"],Accessory:["Top","Bottom","Shoes"]}[piece.cat];
+  let sets=[[piece]];
+  for(const cat of need){
+    const have=pool[cat]||[];
+    if(!have.length){if(cat==="Shoes"&&piece.cat!=="Dress")continue;return []} /* no shoes yet shouldn't rule everything out */
+    sets=sets.flatMap(set=>have.map(i=>[...set,i]));
+  }
+  const out=[];
+  for(const set of sets){
+    const levels=set.filter(p=>p.cat!=="Accessory").map(p=>levelOf(p.type));
+    if(set.length<2||Math.max(...levels)-Math.min(...levels)>1.4)continue;
+    const j=Stylist.judge(set,style);
+    if(j.ok&&Stylist.color(set).score>=2.5)out.push({set,score:j.score});
+  }
+  return out.sort((a,b)=>b.score-a.score);
+}
+/* three outfits that lean on different clothes */
+function varied(outfits,piece){
+  const out=[],used=new Map(),left=outfits.slice(0,200);
+  while(out.length<3&&left.length){
+    const value=o=>o.score-o.set.reduce((n,p)=>n+(used.get(p)||0)*3,0);
+    left.sort((a,b)=>value(b)-value(a));
+    const next=left.shift();out.push(next.set);
+    for(const p of next.set)if(p!==piece)used.set(p,(used.get(p)||0)+1);
+  }
+  return out;
 }
 function shopIdeas(owned,who){
-  if(!owned.length)return[];
-  const count=c=>owned.filter(i=>i.cat===c).length;
-  const lean=k=>owned.filter(i=>family(i.style)===k).length/owned.length;
+  const core=owned.filter(i=>i.cat!=="Accessory");
+  if(core.length<2)return[];
+  const styles=shopStyle!=="Auto"&&Stylist.LOOK[shopStyle]?[shopStyle]:closetStyles(owned),main=styles[0]||"Casual";
+  const levels=core.map(i=>levelOf(i.type)).sort((a,b)=>a-b),middle=levels[Math.floor(levels.length/2)];
+  const chosen=Stylist.LOOK[shopStyle],centre=shopStyle!=="Auto"&&chosen?(chosen.lo+chosen.hi)/2:middle;
+  const basics=centre<=2.6?["T-shirt","Jeans","Sneakers","Hoodie","Sweatshirt"]:["Jeans","Chinos","Button-up shirt","Sweater","Sneakers","Loafers"];
   const womens=who==="Women's"||(who!=="Men's"&&owned.some(i=>i.cat==="Dress"&&!/suit$|overalls/i.test(i.type||"")||/skirt/i.test(i.type||"")));
+  const count=c=>owned.filter(i=>i.cat===c).length;
+  const pool={};for(const c of["Top","Bottom","Shoes","Dress"])pool[c]=owned.filter(i=>i.cat===c).sort((a,b)=>!!b.fav-!!a.fav).slice(0,c==="Top"?14:c==="Bottom"?10:6);
+  /* how short the closet is of each thing, 0 (plenty) to 1 (none) */
+  const tops=Math.max(count("Top"),2),ideal={Top:Math.max(3,count("Bottom")*2),Bottom:Math.max(2,Math.ceil(tops/2)),Shoes:Math.max(2,Math.ceil(tops/3)),Outerwear:Math.max(1,Math.ceil(tops/4))};
+  const short=c=>ideal[c]?Math.max(0,1-count(c)/ideal[c]):0;
   const no=new Set(hidden.map(h=>h.id)),ideas=[];
-  for(const[type,colors,kind,only]of STAPLES){
+  for(const[type,colors,,only]of STAPLES){
     const cat=CATOF[type];
-    if(!cat||(only==="w"&&!womens)||(who==="Women's"&&type==="Necktie")||no.has(hiddenId(type)))continue;
-    const same=owned.filter(i=>i.type===type),missing=cat!=="Dress"&&cat!=="Accessory"&&!count(cat);
+    if(!cat||(only==="w"&&!womens)||(who==="Women's"&&type==="Necktie")||no.has(hiddenId(type))||!inSeason(type))continue;
+    /* it has to belong with the way this closet already dresses */
+    const fit=styles.findIndex(n=>Stylist.LOOK[n].types.includes(type));
+    if(fit<0&&!basics.includes(type))continue;
+    if(cat!=="Accessory"&&Math.abs(levelOf(type)-centre)>1.2)continue;
+    if(cat==="Accessory"&&(core.length<6||fit<0||fit>1))continue;
+    /* and not be one more of something already there */
+    const same=owned.filter(i=>i.type===type).length,kin=owned.filter(i=>alike(type).includes(i.type)).length;
+    if(cat!=="Top"&&same)continue;
+    if(same>1)continue;
     let nth=0;
     for(const color of colors.split(",")){
-      if(same.some(i=>i.color===color)||no.has(hiddenId(type,color)))continue;
-      const partners=owned.filter(i=>PAIRS[cat].includes(i.cat)&&goesWith(color,i.color));
-      if(!partners.length&&!missing&&cat!=="Dress")continue;
-      const outfitsMade=unlocks({id:"new",cat,type,color,style:"Any",season:"Any"},owned);
-      const score=Math.min(partners.length,8)*.5+Math.min(outfitsMade,14)*.6+(WORTH[type]||0)+inSeason(type)+(missing?9:0)+4*lean(kind)-3*same.length-.6*count(cat)-(cat==="Accessory"?3:0)+(who==="Women's"&&only?2:0)-9*nth++;
-      ideas.push({type,color,cat,score,partners,missing,outfitsMade});
+      if(owned.some(i=>i.type===type&&i.color===color)||no.has(hiddenId(type,color)))continue;
+      const piece={id:"new",fresh:true,cat,type,color,style:"Any",season:"Any",name:""};
+      const good=outfitsWith(piece,pool,main);
+      if(!good.length)continue;
+      const quality=good.slice(0,3).reduce((n,o)=>n+o.score,0)/Math.min(3,good.length);
+      const score=quality+2*Math.log2(1+Math.min(good.length,40))+7*short(cat)+(fit===0?3:fit===1?1.5:0)
+        +(styles.some(n=>Stylist.LOOK[n].colors.includes(color))?1:0)-3*kin-(cat==="Accessory"?5:0)-5*nth++;
+      ideas.push({type,color,cat,score,good,piece,kin,nth});
     }
   }
   ideas.sort((a,b)=>b.score-a.score);
-  const turn={};for(const x of ideas)x.rank=x.score-4*(turn[x.cat]=(turn[x.cat]??-1)+1);
-  ideas.sort((a,b)=>b.rank-a.rank);
-  return ideas.map(x=>{
-    const names=x.partners.slice(0,3).map(i=>i.name),list=names.length>1?names.slice(0,-1).join(", ")+" and "+names.at(-1):names[0];
-    const more=x.partners.length-names.length;
+  /* the first screen shouldn't be six of one thing */
+  const first=[],rest=[],per={},seenType=new Set();
+  for(const x of ideas){
+    if(first.length<6&&!seenType.has(x.type)&&(per[x.cat]||0)<2){first.push(x);seenType.add(x.type);per[x.cat]=(per[x.cat]||0)+1}else rest.push(x);
+  }
+  return [...first,...rest].map(x=>{
     const kind=x.type==="T-shirt"?x.type:x.type.toLowerCase(),color=kind.toLowerCase().startsWith(x.color.toLowerCase())?"":x.color; // not "denim denim jacket"
-    return {type:x.type,color:x.color,cat:x.cat,outfits:x.outfitsMade,title:color?color+" "+kind:x.type,
-      why:(x.missing?"You don't have any "+WORDS[x.cat]+" yet. ":"")+(list?"Goes with your "+list+(more>0?" and "+more+" more":"")+".":""),
+    const title=color?color+" "+kind:x.type;x.piece.name=title;
+    const names=[...new Set(x.good.slice(0,3).flatMap(o=>o.set).filter(p=>p!==x.piece).map(p=>p.name))].slice(0,3);
+    const have=count(x.cat),word={Top:"top",Bottom:"bottom",Shoes:"pair of shoes",Outerwear:"jacket or coat"}[x.cat];
+    const gap=!word?"":!have?"You don't have any "+WORDS[x.cat]+" yet. ":short(x.cat)>=.3?"You only have "+have+" "+word.replace("pair","pair"+(have>1?"s":""))+(have>1&&!word.startsWith("pair")?"s":"")+" for "+count(x.cat==="Top"?"Bottom":"Top")+(x.cat==="Top"?" bottoms. ":" tops. "):"";
+    return {type:x.type,color:x.color,cat:x.cat,title,outfits:x.good.length,sets:varied(x.good,x.piece),
+      why:gap+(x.kin?"":"Nothing like it in your closet. ")+"Suits your "+main.toLowerCase()+" side"+(names.length?" and works with your "+names.join(", ")+".":"."),
       query:[who==="Anyone"?"":who.toLowerCase(),color.toLowerCase(),x.type.toLowerCase()].filter(Boolean).join(" ")};
   });
 }
@@ -1144,6 +1199,9 @@ function lookRow(set){
   }
   return row;
 }
+$("shopStyle").append(new Option("Match my closet","Auto"),...Object.keys(Stylist.LOOK).filter(n=>n!=="Lounge").map(n=>new Option(n,n)));
+$("shopStyle").value=shopStyle;if(!$("shopStyle").value)$("shopStyle").value=shopStyle="Auto";
+$("shopStyle").onchange=e=>{shopStyle=e.target.value;try{localStorage.setItem("shopStyle",shopStyle)}catch(x){}if(shopRun)showShop()};
 function paintShopChips(){
   const pick=(box,list,current,store,set)=>chips($(box),list,current,v=>{set(v);try{localStorage.setItem(store,v)}catch(e){}paintShopChips();if(shopRun)showShop()});
   pick("shopFor",["Anyone","Men's","Women's"],shopFor,"shopFor",v=>shopFor=v);
@@ -1186,7 +1244,7 @@ function shopLinks(words,cat){
   for(const[name,base]of SHOPS){const b=el("button","chip",name);b.type="button";b.onclick=()=>openShop(base+encodeURIComponent([words(),useSize==="My size"?sizeWords(cat,mySize(cat)):""].filter(Boolean).join(" ")));box.append(b)}
   return box;
 }
-const SHOP_STEP=10,SHOP_CATS={All:"All",Top:"Tops",Bottom:"Bottoms",Shoes:"Shoes",Outerwear:"Jackets",Dress:"Dresses and suits",Accessory:"Accessories"};
+const SHOP_STEP=6,SHOP_CATS={All:"All",Top:"Tops",Bottom:"Bottoms",Shoes:"Shoes",Outerwear:"Jackets",Dress:"Dresses and suits",Accessory:"Accessories"};
 let shopCat="All",shopShown=0,shopList=[],shopLoading=Promise.resolve();
 function shopCard(idea,run){
   const level=budget.startsWith("$")?budget.length:0;
@@ -1202,14 +1260,10 @@ function shopCard(idea,run){
   choose(options[0]);more.onclick=()=>browse(c.query);
   card.dataset.idea=idea.title;
   card.append(name,sub);
-  if(idea.outfits)card.append(el("div","unlocks","Goes into "+(idea.outfits>=40?"40+":idea.outfits)+(idea.outfits===1?" outfit":" outfits")+" with what you own"));
+  card.append(el("div","unlocks","Makes "+(idea.outfits>=40?"40+":idea.outfits)+(idea.outfits===1?" outfit":" outfits")+" with what you own"));
   card.append(el("div","meta",idea.why),strip,brands,el("div","name","Shop it"),shopLinks(()=>c.query,idea.cat));
-  const newPiece={id:"new",fresh:true,name:idea.title,cat:idea.cat,color:idea.color,style:"Any",season:"Any"};
-  const sets=looks(newPiece,items,2);
-  if(sets.length){
-    card.append(el("div","name","Wear it with your stuff"));
-    for(const set of sets){const row=lookRow(set);c.fresh.push(row.querySelector(".new > .blank"));card.append(row)}
-  }
+  card.append(el("div","name","Wear it with your stuff"));
+  for(const set of idea.sets){const row=lookRow(set);c.fresh.push(row.querySelector(".new > .blank"));card.append(row)}
   const no=el("button","chip","👎 Not for me");no.onclick=()=>hideIdea(c,idea,no);
   card.append(actionRow(more,wishButton(c,idea),no));
   return c;
@@ -1261,7 +1315,8 @@ async function showShop(keep){
   if(!cats.includes(shopCat))shopCat="All";
   chips($("shopCats"),cats.map(k=>SHOP_CATS[k]),SHOP_CATS[shopCat],v=>{shopCat=cats.find(k=>SHOP_CATS[k]===v);showShop()});
   shopList=shopCat==="All"?all:all.filter(x=>x.cat===shopCat);shopShown=0;
-  $("shopNote").textContent=shopList.length?"Photos come from a Bing image search. Some may be ads. Models may be sold out or changed.":!items.length?"Add a few clothes to your closet first.":hidden.length?"Nothing left to suggest. You can bring hidden ones back in Settings.":"Your closet already covers the basics.";
+  const reads=shopStyle==="Auto"?closetStyles(items).slice(0,2).join(" and ").toLowerCase():shopStyle.toLowerCase();
+  $("shopNote").textContent=shopList.length?(shopStyle==="Auto"?"Your closet reads as "+reads+". ":"Picking for "+reads+". ")+"Best picks come first. Photos come from a Bing image search.":items.filter(i=>i.cat!=="Accessory").length<2?"Add at least two pieces of clothing or shoes first.":hidden.length?"Nothing left to suggest. You can bring hidden ones back in Settings.":"Nothing new would make a good outfit with what you have in this style. Try another style above.";
   $("shop").replaceChildren();shopLoading=Promise.resolve();
   const have=looks(null,items,4);
   $("haveBox").hidden=!have.length;
